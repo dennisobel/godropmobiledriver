@@ -277,7 +277,7 @@ class _DriverProfileScreenState extends ConsumerState<DriverProfileScreen> {
         borderRadius: BorderRadius.circular(12.r),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 2),
           ),
@@ -515,7 +515,7 @@ class _ProfileHeader extends StatelessWidget {
           Text(
             'Driver ID: ${driver.id}',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Colors.white.withOpacity(0.8),
+              color: Colors.white.withValues(alpha: 0.8),
             ),
           ),
           SizedBox(height: 8.h),

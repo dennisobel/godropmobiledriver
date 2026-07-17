@@ -86,7 +86,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
                             '${trips.length} assignment${trips.length == 1 ? '' : 's'}',
                             style: GoogleFonts.poppins(
                               fontSize: 14.sp,
-                              color: Colors.white.withOpacity(0.85),
+                              color: Colors.white.withValues(alpha: 0.85),
                             ),
                           ),
                         ],
@@ -425,7 +425,7 @@ class _ModernTripCardState extends State<_ModernTripCard> {
           borderRadius: BorderRadius.circular(16.r),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.08),
+              color: Colors.black.withValues(alpha: 0.08),
               blurRadius: 12,
               offset: const Offset(0, 4),
             ),
@@ -442,7 +442,7 @@ class _ModernTripCardState extends State<_ModernTripCard> {
                     width: 40.w,
                     height: 40.w,
                     decoration: BoxDecoration(
-                      color: _getStatusColor().withOpacity(0.1),
+                      color: _getStatusColor().withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(10.r),
                     ),
                     child: Icon(
@@ -481,7 +481,7 @@ class _ModernTripCardState extends State<_ModernTripCard> {
                       vertical: 6.h,
                     ),
                     decoration: BoxDecoration(
-                      color: _getStatusColor().withOpacity(0.1),
+                      color: _getStatusColor().withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(12.r),
                     ),
                     child: Text(
@@ -738,13 +738,13 @@ class _ModernTripCardState extends State<_ModernTripCard> {
       padding: EdgeInsets.all(12.w),
       decoration: BoxDecoration(
         color: widget.trip.isRunningLate
-            ? Colors.red.withOpacity(0.1)
-            : Colors.green.withOpacity(0.1),
+            ? Colors.red.withValues(alpha: 0.1)
+            : Colors.green.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(8.r),
         border: Border.all(
           color: widget.trip.isRunningLate
-              ? Colors.red.withOpacity(0.3)
-              : Colors.green.withOpacity(0.3),
+              ? Colors.red.withValues(alpha: 0.3)
+              : Colors.green.withValues(alpha: 0.3),
           width: 1,
         ),
       ),
@@ -785,7 +785,7 @@ class _ModernTripCardState extends State<_ModernTripCard> {
             Container(
               padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
               decoration: BoxDecoration(
-                color: Colors.red.withOpacity(0.2),
+                color: Colors.red.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(4.r),
               ),
               child: Text(
@@ -858,7 +858,7 @@ class _EmptyState extends StatelessWidget {
             width: 80.w,
             height: 80.w,
             decoration: BoxDecoration(
-              color: const Color(0xFF3B82F6).withOpacity(0.1),
+              color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
             child: Icon(

@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../config/app_config.dart';
@@ -6,9 +7,62 @@ class StorageService {
   static late SharedPreferences _prefs;
   static late Box _box;
 
+  static const _secure = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+  );
+
+  /// The refresh token, mirrored in memory so [getRefreshToken] can stay
+  /// synchronous for its many call sites while the token itself lives in
+  /// encrypted storage, which is async-only. Loaded by [init] before runApp.
+  static String? _refreshToken;
+  static bool _secureAvailable = true;
+
   static Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     _box = await Hive.openBox('go_drop');
+    await _loadRefreshToken();
+  }
+
+  /// Reads the refresh token into memory, migrating it out of plaintext prefs if
+  /// an older build left it there.
+  static Future<void> _loadRefreshToken() async {
+    String? secureToken;
+    try {
+      secureToken = await _secure.read(key: AppConfig.refreshTokenKey);
+    } catch (e) {
+      // Keystore can fail on some devices (corrupt keys, unsupported ROMs).
+      // Degrade to prefs rather than locking the user out of their session.
+      _secureAvailable = false;
+      print('⚠️ StorageService: secure storage unavailable, using prefs: $e');
+    }
+
+    final legacyToken = _prefs.getString(AppConfig.refreshTokenKey);
+
+    if (secureToken != null && secureToken.isNotEmpty) {
+      _refreshToken = secureToken;
+      // Drop any leftover plaintext copy now that the secure one is authoritative.
+      if (legacyToken != null) await _prefs.remove(AppConfig.refreshTokenKey);
+      return;
+    }
+
+    if (legacyToken != null && legacyToken.isNotEmpty) {
+      _refreshToken = legacyToken;
+      if (_secureAvailable) {
+        try {
+          await _secure.write(
+            key: AppConfig.refreshTokenKey,
+            value: legacyToken,
+          );
+          // Only remove the plaintext copy once the secure write has succeeded,
+          // so a failure here costs privacy, never the user's session.
+          await _prefs.remove(AppConfig.refreshTokenKey);
+          print('✅ StorageService: migrated refresh token to secure storage');
+        } catch (e) {
+          print('⚠️ StorageService: refresh token migration failed: $e');
+        }
+      }
+    }
   }
 
   // SharedPreferences methods
@@ -87,16 +141,33 @@ class StorageService {
   }
 
   static Future<void> saveRefreshToken(String token) async {
+    if (token.isEmpty) return;
+    _refreshToken = token;
+    if (_secureAvailable) {
+      try {
+        await _secure.write(key: AppConfig.refreshTokenKey, value: token);
+        return;
+      } catch (e) {
+        _secureAvailable = false;
+        print('⚠️ StorageService: secure write failed, using prefs: $e');
+      }
+    }
     await setString(AppConfig.refreshTokenKey, token);
   }
 
-  static String? getRefreshToken() {
-    return getString(AppConfig.refreshTokenKey);
-  }
+  static String? getRefreshToken() => _refreshToken;
 
   static Future<void> clearAuthTokens() async {
+    _refreshToken = null;
     await remove(AppConfig.authTokenKey);
+    // Clear both stores: which one holds the token depends on whether migration
+    // ran and whether the keystore was usable at the time.
     await remove(AppConfig.refreshTokenKey);
+    try {
+      await _secure.delete(key: AppConfig.refreshTokenKey);
+    } catch (e) {
+      print('⚠️ StorageService: secure delete failed: $e');
+    }
   }
 
   // User profile methods

@@ -561,7 +561,7 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble>
                             width: 32.w,
                             height: 32.w,
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.2),
+                              color: Colors.white.withValues(alpha: 0.2),
                               shape: BoxShape.circle,
                             ),
                             child: _isDownloading

@@ -1,8 +1,19 @@
 # Add these lines to your android/local.properties (file is gitignored).
 # Flutter creates local.properties automatically - just add the Mapbox keys below.
 #
-# Mapbox - get your token at https://account.mapbox.com/access-tokens/
-# Use the same public token (pk.xxx) for both - it works for maps and SDK downloads.
+# Get your tokens at https://account.mapbox.com/access-tokens/
 #
+# The two tokens are NOT interchangeable:
+#
+#   MAPBOX_DOWNLOADS_TOKEN - build time only. Authenticates the Mapbox SDK maven
+#     repo in android/build.gradle.kts. Must be a SECRET token (sk.*) created with
+#     the DOWNLOADS:READ scope; a public pk.* token gets a 401 there. Never ships
+#     in the APK.
+#
+#   MAPBOX_ACCESS_TOKEN - runtime. Injected as R.string.mapbox_access_token for
+#     native map rendering and passed as a --dart-define by scripts/run_with_mapbox.sh
+#     for the Directions API. Must be a PUBLIC token (pk.*) because it is embedded
+#     in the shipped APK and can be extracted from it.
+#
+# MAPBOX_DOWNLOADS_TOKEN=sk.your_mapbox_secret_downloads_token_here
 # MAPBOX_ACCESS_TOKEN=pk.your_mapbox_public_token_here
-# MAPBOX_DOWNLOADS_TOKEN=pk.your_mapbox_public_token_here

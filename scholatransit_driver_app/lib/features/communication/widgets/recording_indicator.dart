@@ -83,8 +83,8 @@ class _RecordingIndicatorState extends State<RecordingIndicator>
                         borderRadius: BorderRadius.circular(12.r),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFFEF4444).withOpacity(
-                              0.3 + (_animationController.value * 0.2),
+                            color: const Color(0xFFEF4444).withValues(
+                              alpha: 0.3 + (_animationController.value * 0.2),
                             ),
                             blurRadius: 8,
                             spreadRadius: 0,
@@ -129,7 +129,7 @@ class _RecordingIndicatorState extends State<RecordingIndicator>
                                 _formatDuration(widget.recordingDuration),
                                 style: GoogleFonts.poppins(
                                   fontSize: 12.sp,
-                                  color: Colors.white.withOpacity(0.9),
+                                  color: Colors.white.withValues(alpha: 0.9),
                                   fontWeight: FontWeight.w400,
                                 ),
                               ),
@@ -172,7 +172,7 @@ class _RecordingIndicatorState extends State<RecordingIndicator>
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.red.withOpacity(0.3),
+                          color: Colors.red.withValues(alpha: 0.3),
                           blurRadius: 8,
                           spreadRadius: 0,
                         ),

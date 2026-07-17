@@ -1,8 +1,16 @@
 class AppConfig {
   // API Configuration
-  static const String baseUrl = 'http://148.230.122.207:8001/';
-      
-      
+  // Override per build without editing code:
+  //   flutter run --dart-define=API_BASE_URL=http://192.168.100.40:8001/  (your machine's LAN IP)
+  //   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8001/  (Android emulator)
+  //   flutter run --dart-define=API_BASE_URL=http://localhost:8001/  (web/desktop only)
+  // Must end with a trailing slash (apiBaseUrl concatenates directly).
+  // Default for local development (change as needed for your setup).
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://localhost:8001/',
+  );
+
   static const String apiVersion = '/api/v1';
   static const String apiBaseUrl = '$baseUrl$apiVersion';
 
@@ -34,6 +42,7 @@ class AppConfig {
   static const String driverTripsEndpoint = '/tracking/trips/driver/';
   static const String startTripEndpoint = '/tracking/trips/start/';
   static const String endTripEndpoint = '/tracking/trips/end/';
+  static const String cancelTripEndpoint = '/tracking/trips/cancel/';
   static const String updateLocationEndpoint = '/tracking/trips/location/';
 
   // Routes Endpoints
@@ -213,6 +222,13 @@ class AppConfig {
   // Or add to local.properties: MAPBOX_ACCESS_TOKEN=your_token (see build.gradle.kts)
   static const String mapboxToken =
       String.fromEnvironment('MAPBOX_ACCESS_TOKEN', defaultValue: '');
+
+  /// Google Maps Platform key (Routes API). When set, road routing/ETA use
+  /// Google and Mapbox becomes the fallback. Requires "Routes API" enabled
+  /// (see GOOGLE_APIS_CHECKLIST.md at repo root).
+  /// Set via: flutter run --dart-define=GOOGLE_MAPS_API_KEY=your_key
+  static const String googleMapsApiKey =
+      String.fromEnvironment('GOOGLE_MAPS_API_KEY', defaultValue: '');
 
   // H3 Geospatial Indexing (additive - does not affect existing tracking)
   // Enable with: flutter run --dart-define=ENABLE_H3=true

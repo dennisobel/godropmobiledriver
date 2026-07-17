@@ -162,7 +162,7 @@ class RouteAssignment {
     var v = json['vehicle'] ?? json['assigned_vehicle'];
     final routeObj = json['route'];
     if (v == null && routeObj is Map) {
-      final route = Map<String, dynamic>.from(routeObj as Map);
+      final route = Map<String, dynamic>.from(routeObj);
       v = route['vehicle'] ?? route['assigned_vehicle'];
     }
     int vehicleId = 0;

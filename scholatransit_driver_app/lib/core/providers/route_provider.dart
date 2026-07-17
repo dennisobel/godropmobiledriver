@@ -154,7 +154,26 @@ class RouteNotifier extends StateNotifier<RouteState> {
           final list = data['results'] as List? ??
               data['assignments'] as List? ??
               data['data'] as List? ??
-              data['vehicle_assignments'] as List?;
+              data['vehicle_assignments'] as List? ??
+              data['assigned_routes'] as List?;
+          
+          // Also check for assigned_vehicles if list is empty
+          if ((list == null || list.isEmpty) && data.containsKey('assigned_vehicles')) {
+              final vehicleList = data['assigned_vehicles'] as List?;
+              if (vehicleList != null && vehicleList.isNotEmpty) {
+                  for (final item in vehicleList) {
+                      if (item is Map) {
+                          vehicles.add({
+                              'id': item['id'],
+                              'vehicle_id': item['id'],
+                              'name': item['license_plate'] ?? item['name'] ?? 'Vehicle',
+                              'license_plate': item['license_plate'] ?? item['name'] ?? 'Unknown'
+                          });
+                      }
+                  }
+              }
+          }
+
           if (list != null && list.isNotEmpty) {
             for (final item in list) {
               if (item is Map) {

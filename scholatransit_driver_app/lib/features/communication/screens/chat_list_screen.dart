@@ -127,7 +127,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
             .whereType<Map<String, dynamic>>()
             .map(
               (chatJson) =>
-                  Conversation.fromJson(chatJson as Map<String, dynamic>),
+                  Conversation.fromJson(chatJson),
             )
             .toList();
 
@@ -189,7 +189,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
             .whereType<Map<String, dynamic>>()
             .map(
               (chatJson) =>
-                  Conversation.fromJson(chatJson as Map<String, dynamic>),
+                  Conversation.fromJson(chatJson),
             )
             .toList();
 
@@ -265,7 +265,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
             .whereType<Map<String, dynamic>>()
             .map(
               (chatJson) =>
-                  Conversation.fromJson(chatJson as Map<String, dynamic>),
+                  Conversation.fromJson(chatJson),
             )
             .toList();
 

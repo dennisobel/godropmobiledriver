@@ -5,12 +5,9 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'dart:async';
 import '../../../core/config/app_config.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/providers/trip_provider.dart';
 import '../../../core/providers/location_provider.dart';
-import '../../../core/models/trip_model.dart';
 import '../../../core/services/route_mapping_service.dart' show RouteMappingService, RouteMap, RouteStop;
-import '../../../core/services/routing_service.dart';
 
 class RouteMappingScreen extends ConsumerStatefulWidget {
   final int tripId;
@@ -133,10 +130,10 @@ class _RouteMappingScreenState extends ConsumerState<RouteMappingScreen> {
               coordinates: Position(stop.longitude, stop.latitude),
             ),
             textField: '${i + 1}',
-            textColor: Colors.white.value,
+            textColor: Colors.white.toARGB32(),
             textSize: 14.0,
             textOffset: [0.0, -2.0],
-            iconColor: const Color(0xFF1E3A8A).value,
+            iconColor: const Color(0xFF1E3A8A).toARGB32(),
             iconSize: 1.2,
           ),
         );
@@ -154,9 +151,9 @@ class _RouteMappingScreenState extends ConsumerState<RouteMappingScreen> {
               ),
             ),
             textField: 'S',
-            textColor: Colors.white.value,
+            textColor: Colors.white.toARGB32(),
             textSize: 14.0,
-            iconColor: const Color(0xFF059669).value,
+            iconColor: const Color(0xFF059669).toARGB32(),
             iconSize: 1.2,
           ),
         );
@@ -330,7 +327,7 @@ class _RouteMappingScreenState extends ConsumerState<RouteMappingScreen> {
                             color: Colors.white,
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withOpacity(0.1),
+                                color: Colors.black.withValues(alpha: 0.1),
                                 blurRadius: 10,
                                 offset: const Offset(0, -2),
                               ),
@@ -396,11 +393,11 @@ class _RouteMappingScreenState extends ConsumerState<RouteMappingScreen> {
                                   padding: EdgeInsets.all(16.w),
                                   decoration: BoxDecoration(
                                     color: const Color(0xFF1E3A8A)
-                                        .withOpacity(0.1),
+                                        .withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(12.r),
                                     border: Border.all(
                                       color: const Color(0xFF1E3A8A)
-                                          .withOpacity(0.3),
+                                          .withValues(alpha: 0.3),
                                     ),
                                   ),
                                   child: Row(
@@ -476,9 +473,9 @@ class _RouteMappingScreenState extends ConsumerState<RouteMappingScreen> {
     return Container(
       padding: EdgeInsets.all(12.w),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: color.withOpacity(0.2)),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
       ),
       child: Column(
         children: [

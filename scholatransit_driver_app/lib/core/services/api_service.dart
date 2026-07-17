@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import '../config/app_config.dart';
+import '../utils/jwt_utils.dart';
 import 'storage_service.dart';
 
 class ApiService {
@@ -30,6 +31,17 @@ class ApiService {
     }
   }
 
+  /// Refresh now if the access token is gone or about to lapse.
+  ///
+  /// Call on startup and on resume: it turns the "returning after a long gap"
+  /// case into one quiet refresh before the first screen loads, instead of a
+  /// visible failed request that only then repairs itself.
+  static Future<void> ensureFreshSession() async {
+    if (StorageService.getRefreshToken()?.isEmpty ?? true) return;
+    if (!JwtUtils.isExpiringSoon(StorageService.getAuthToken())) return;
+    await _attemptTokenRefresh();
+  }
+
   static Future<bool> _doTokenRefresh() async {
     try {
       final refreshToken = StorageService.getRefreshToken();
@@ -44,6 +56,14 @@ class ApiService {
             data['access'] ?? data['access_token'] ?? '';
         if (access.isNotEmpty) {
           await StorageService.saveAuthToken(access);
+          // The server re-issues the refresh token on every refresh, and its new
+          // expiry is what keeps the session alive. Dropping it here would strand
+          // the session on the original token's expiry and force a re-login then.
+          final newRefresh =
+              data['refresh'] ?? data['refresh_token'] ?? '';
+          if (newRefresh is String && newRefresh.isNotEmpty) {
+            await StorageService.saveRefreshToken(newRefresh);
+          }
           return true;
         }
       }
@@ -64,6 +84,9 @@ class ApiService {
         },
       ),
     );
+
+    // DEBUG: Print the actual base URL being used
+    print('🔥 Driver API Base URL: ${AppConfig.apiBaseUrl}');
 
     // Add interceptors
     _dio.interceptors.add(_authInterceptor());
@@ -279,9 +302,7 @@ class ApiService {
       final list = dataMap['non_field_errors'] as List;
       raw = list.isNotEmpty ? list.first.toString() : null;
     }
-    if (raw == null) {
-      raw = dataMap['message']?.toString() ?? dataMap['detail']?.toString();
-    }
+    raw ??= dataMap['message']?.toString() ?? dataMap['detail']?.toString();
     final lower = (raw ?? dataStr).toLowerCase();
     if (lower.contains('inactive') || lower.contains('deactivated')) {
       return 'Your account has been deactivated. Please contact your administrator.';

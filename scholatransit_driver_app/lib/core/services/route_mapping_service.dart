@@ -1,6 +1,7 @@
 import '../models/trip_model.dart';
 import '../models/student_model.dart';
 import '../models/parent_trip_model.dart';
+import '../models/trip_stop_model.dart' as backend;
 import 'routing_service.dart';
 import 'eta_service.dart';
 import 'location_service.dart';
@@ -511,6 +512,109 @@ class RouteMappingService {
     return student.status == StudentStatus.pickedUp ||
         student.status == StudentStatus.onBus ||
         student.status == StudentStatus.droppedOff;
+  }
+
+  /// Live navigation route from the backend trip-stop snapshot: current
+  /// position → each pending stop **in the route's configured order** → trip
+  /// end location (when set). This is the authoritative path; the older
+  /// student-home nearest-neighbour routing remains only as a fallback for
+  /// trips without stop data.
+  static Future<RouteMap?> calculateRouteFromBackendStops({
+    required Trip trip,
+    required List<backend.TripStop> tripStops,
+    double? currentLat,
+    double? currentLng,
+  }) async {
+    try {
+      final currentPosition = currentLat != null && currentLng != null
+          ? {'latitude': currentLat, 'longitude': currentLng}
+          : LocationService.currentPosition != null
+              ? {
+                  'latitude': LocationService.currentPosition!.latitude,
+                  'longitude': LocationService.currentPosition!.longitude,
+                }
+              : null;
+
+      if (currentPosition == null) {
+        print('❌ Backend-stop nav: no current location');
+        return null;
+      }
+
+      final pending = tripStops
+          .where((s) => !s.isDone && s.latitude != null && s.longitude != null)
+          .toList()
+        ..sort((a, b) => a.sequence.compareTo(b.sequence));
+
+      if (pending.isEmpty) {
+        print('ℹ️ Backend-stop nav: no pending stops');
+        return null;
+      }
+
+      // Single multi-waypoint request (Google) / chained legs (Mapbox).
+      final points = <Map<String, double>>[
+        {
+          'latitude': currentPosition['latitude']!,
+          'longitude': currentPosition['longitude']!,
+        },
+        for (final s in pending)
+          {'latitude': s.latitude!, 'longitude': s.longitude!},
+        if (trip.endLatitude != null && trip.endLongitude != null)
+          {'latitude': trip.endLatitude!, 'longitude': trip.endLongitude!},
+      ];
+
+      final routeInfo =
+          await RoutingService.getMultiStopRouteInfo(points: points);
+      if (routeInfo == null) {
+        print('❌ Backend-stop nav: routing failed');
+        return null;
+      }
+
+      final stops = pending
+          .map(
+            (s) => RouteStop(
+              id: 'trip_stop_${s.tripStopId}',
+              name: s.name,
+              address: s.address ?? '',
+              latitude: s.latitude!,
+              longitude: s.longitude!,
+              type: trip.type == TripType.dropoff
+                  ? StopType.dropoff
+                  : StopType.pickup,
+              studentNames: s.students.map((st) => st.name).toList(),
+              isCompleted: s.isDone,
+            ),
+          )
+          .toList();
+
+      RouteStop? schoolStop;
+      if (trip.endLatitude != null && trip.endLongitude != null) {
+        schoolStop = RouteStop(
+          id: 'school',
+          name: trip.endLocation ?? 'School',
+          address: trip.endLocation ?? 'School',
+          latitude: trip.endLatitude!,
+          longitude: trip.endLongitude!,
+          type: StopType.school,
+        );
+      }
+
+      print(
+        '✅ Backend-stop nav: ${stops.length} pending stops in route order, '
+        '${(routeInfo.distance / 1000).toStringAsFixed(2)} km',
+      );
+
+      return RouteMap(
+        stops: stops,
+        routePath: routeInfo.coordinates,
+        totalDistance: routeInfo.distance,
+        totalDuration: Duration(seconds: routeInfo.duration.round()),
+        schoolStop: schoolStop,
+        etaToSchool: Duration(seconds: routeInfo.duration.round()),
+      );
+    } catch (e) {
+      print('❌ Backend-stop nav: $e');
+      return null;
+    }
   }
 
   /// Live driver navigation: route from current position through remaining

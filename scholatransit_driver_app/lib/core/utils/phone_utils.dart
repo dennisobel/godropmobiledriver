@@ -19,7 +19,7 @@ class PhoneUtils {
     
     // Handle local format (starts with 0)
     if (cleaned.startsWith('0')) {
-      return '254' + cleaned.substring(1);
+      return '254${cleaned.substring(1)}';
     }
     
     // Handle international format with + (Kenya: +254)

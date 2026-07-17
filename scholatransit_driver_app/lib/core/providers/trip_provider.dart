@@ -5,12 +5,12 @@ import '../models/trip_model.dart';
 import '../models/test_trip_factory.dart';
 import '../models/student_model.dart';
 import '../models/parent_model.dart';
+import '../models/navigation_leg_model.dart';
 import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../services/eta_service.dart';
 import '../services/eta_notification_service.dart';
 import '../services/notification_service.dart';
-import '../services/parent_notification_service.dart';
 import '../services/location_service.dart';
 import '../services/location_service_resolver.dart';
 import '../services/live_location_throttle.dart';
@@ -52,7 +52,7 @@ class TripCompletionSummary {
     final distanceText =
         distanceKm != null ? ', ${distanceKm!.toStringAsFixed(1)} km' : '';
     final durationText =
-        durationMinutes != null ? ', ${durationMinutes} min' : '';
+        durationMinutes != null ? ', $durationMinutes min' : '';
     return 'Trip $tripId completed. Students: $studentCount (picked: $pickedUpCount, dropped: $droppedOffCount)$distanceText$durationText.';
   }
 }
@@ -65,6 +65,7 @@ class TripState {
   final List<Student> students;
   final TripCompletionSummary? lastTripSummary;
   final String? error;
+  final NavigationLeg? navigationLeg;
 
   const TripState({
     this.isLoading = false,
@@ -74,6 +75,7 @@ class TripState {
     this.students = const [],
     this.lastTripSummary,
     this.error,
+    this.navigationLeg,
   });
 
   TripState copyWith({
@@ -86,6 +88,7 @@ class TripState {
     TripCompletionSummary? lastTripSummary,
     bool clearLastTripSummary = false,
     String? error,
+    NavigationLeg? navigationLeg,
   }) {
     return TripState(
       isLoading: isLoading ?? this.isLoading,
@@ -97,6 +100,9 @@ class TripState {
           ? null
           : (lastTripSummary ?? this.lastTripSummary),
       error: error,
+      navigationLeg: clearCurrentTrip
+          ? null
+          : (navigationLeg ?? this.navigationLeg),
     );
   }
 }
@@ -866,6 +872,86 @@ class TripNotifier extends StateNotifier<TripState> {
     }
   }
 
+  Future<bool> cancelTrip({
+    Trip? trip,
+    required String endLocation,
+    double? latitude,
+    double? longitude,
+    String? reason,
+  }) async {
+    final resolved = trip ?? state.currentTrip;
+    if (resolved == null) {
+      state = state.copyWith(error: 'No active trip to cancel');
+      return false;
+    }
+    if (!resolved.isActive) {
+      state = state.copyWith(
+        error: 'Only trips in progress can be cancelled.',
+      );
+      return false;
+    }
+    final driverId = StorageService.getDriverId();
+    if (driverId != null && resolved.driverId != driverId) {
+      state = state.copyWith(error: 'You can only cancel your own trips.');
+      return false;
+    }
+
+    state = state.copyWith(isLoading: true, error: null);
+
+    try {
+      final response = await ApiService.post<Map<String, dynamic>>(
+        AppConfig.cancelTripEndpoint,
+        data: {
+          'trip_id': resolved.tripId,
+          'end_location': endLocation,
+          'latitude': latitude,
+          'longitude': longitude,
+          'reason': reason,
+        },
+      );
+
+      if (response.success && response.data != null) {
+        final cancelled = Trip.fromJson(response.data!);
+        final summary = _buildTripSummary(cancelled);
+        final cancelledWasCurrent =
+            state.currentTrip != null &&
+            state.currentTrip!.tripId == cancelled.tripId;
+        if (cancelledWasCurrent) {
+          await StorageService.clearCurrentTrip();
+          _studentsLoadedForTripId = null;
+        }
+
+        final updatedTrips = state.trips.map((t) {
+          if (t.tripId == cancelled.tripId) {
+            return cancelled;
+          }
+          return t;
+        }).toList();
+
+        state = state.copyWith(
+          isLoading: false,
+          clearCurrentTrip: cancelledWasCurrent,
+          trips: updatedTrips,
+          students: cancelledWasCurrent ? const [] : state.students,
+          lastTripSummary: summary,
+          error: null,
+        );
+
+        await loadTrips();
+        return true;
+      } else {
+        state = state.copyWith(
+          isLoading: false,
+          error: response.error ?? 'Failed to cancel trip',
+        );
+        return false;
+      }
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: 'Failed to cancel trip: $e');
+      return false;
+    }
+  }
+
   Future<bool> updateLocation({
     required double latitude,
     required double longitude,
@@ -908,6 +994,15 @@ class TripNotifier extends StateNotifier<TripState> {
           Duration(seconds: AppConfig.locationRateLimitBackoffSeconds),
         );
         return false;
+      }
+
+      if (response.success) {
+        final navJson = response.data?['navigation'];
+        if (navJson is Map<String, dynamic>) {
+          final leg = NavigationLeg.fromJson(navJson)
+              .mergeWithPrevious(state.navigationLeg);
+          state = state.copyWith(navigationLeg: leg);
+        }
       }
 
       return response.success;

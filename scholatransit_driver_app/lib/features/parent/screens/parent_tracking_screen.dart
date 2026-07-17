@@ -112,7 +112,7 @@ class ParentTrackingScreen extends ConsumerWidget {
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
                   decoration: BoxDecoration(
-                    color: _getStatusColor(trip.status).withOpacity(0.1),
+                    color: _getStatusColor(trip.status).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12.r),
                   ),
                   child: Text(

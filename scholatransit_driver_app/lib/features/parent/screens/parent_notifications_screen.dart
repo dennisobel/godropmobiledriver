@@ -85,7 +85,7 @@ class ParentNotificationsScreen extends ConsumerWidget {
         leading: CircleAvatar(
           backgroundColor: _getNotificationColor(
             notification.type,
-          ).withOpacity(0.1),
+          ).withValues(alpha: 0.1),
           child: Icon(
             _getNotificationIcon(notification.type),
             color: _getNotificationColor(notification.type),

@@ -21,6 +21,10 @@ class AuthState {
   /// Raw profile data from API response body (used to display all details from backend)
   final Map<String, dynamic>? profileRawData;
   final String? error;
+  /// Retryable OTP error (wrong/expired code). Keeps the user on the OTP screen
+  /// so they can re-enter the code without consuming another SMS or being sent
+  /// back to login. Does not clear otpId.
+  final String? otpError;
   final int? otpId;
   final String? registrationEmail;
   /// True when user must change password before accessing app (e.g. new user with temp password).
@@ -33,6 +37,7 @@ class AuthState {
     this.driver,
     this.profileRawData,
     this.error,
+    this.otpError,
     this.otpId,
     this.registrationEmail,
     this.mustChangePassword,
@@ -44,6 +49,7 @@ class AuthState {
     Driver? driver,
     Map<String, dynamic>? profileRawData,
     String? error,
+    String? otpError,
     int? otpId,
     String? registrationEmail,
     bool? mustChangePassword,
@@ -54,6 +60,7 @@ class AuthState {
       driver: driver ?? this.driver,
       profileRawData: profileRawData ?? this.profileRawData,
       error: error,
+      otpError: otpError,
       otpId: otpId ?? this.otpId,
       registrationEmail: registrationEmail ?? this.registrationEmail,
       mustChangePassword: mustChangePassword ?? this.mustChangePassword,
@@ -243,6 +250,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       if (token != null && driverId != null) {
         print('🔐 DEBUG: Found existing auth, loading profile...');
+        // The app may have been closed for months. Renew the access token first
+        // so the profile load below authenticates on the first try.
+        await ApiService.ensureFreshSession();
         await _loadDriverProfile();
       } else {
         print('🔐 DEBUG: No authentication found - user needs to login');
@@ -635,7 +645,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       // 3. FALLBACK: Load from cached profile when API fails
       // Only skip cache on explicit 401/403 - avoid false positives from error strings
-      final isAuthFailure = lastResponse?.statusCode == 401 || lastResponse?.statusCode == 403;
+      final isAuthFailure = lastResponse.statusCode == 401 || lastResponse.statusCode == 403;
       if ((driverData == null || driverData.isEmpty) &&
           token != null &&
           !isAuthFailure) {
@@ -658,7 +668,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
               _extractUserFromResponse(cached) ?? _toStringKeyMap(cached);
           if (cachedUser != null && cachedUser.isNotEmpty) {
             final flat = _mergeProfileDataFromRaw(cachedUser, cached);
-            final missingAddress = driverData!['address'] == null ||
+            final missingAddress = driverData['address'] == null ||
                 (driverData['address'] as String?)?.isEmpty == true;
             final missingLicense = driverData['license_number'] == null ||
                 (driverData['license_number'] as String?)?.isEmpty == true;
@@ -670,23 +680,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
             if (missingAddress || missingLicense || missingHireDate || missingLicenseExpiry) {
               final cachedAddr = flat['address'] ?? flat['residential_address'];
               if (missingAddress && cachedAddr != null && cachedAddr.toString().trim().isNotEmpty) {
-                driverData = {...driverData!, 'address': cachedAddr.toString()};
+                driverData = {...driverData, 'address': cachedAddr.toString()};
                 print('🔐 DEBUG: Merged address from cache');
               }
               final cachedLicense = flat['license_number'] ?? flat['license_no'];
               if (missingLicense && cachedLicense != null && cachedLicense.toString().trim().isNotEmpty) {
-                driverData = {...driverData!, 'license_number': cachedLicense.toString()};
+                driverData = {...driverData, 'license_number': cachedLicense.toString()};
                 print('🔐 DEBUG: Merged license_number from cache');
               }
               final cachedHireDate = flat['hire_date'] ?? flat['hireDate'] ?? flat['date_hired'];
               if (missingHireDate && cachedHireDate != null) {
-                driverData = {...driverData!, 'hire_date': cachedHireDate};
+                driverData = {...driverData, 'hire_date': cachedHireDate};
                 print('🔐 DEBUG: Merged hire_date from cache');
               }
               final cachedLicenseExpiry = flat['license_expiry'] ?? flat['license_expiry_date'] ??
                   flat['license_expiration'] ?? flat['license_expiration_date'];
               if (missingLicenseExpiry && cachedLicenseExpiry != null && cachedLicenseExpiry.toString().trim().isNotEmpty) {
-                driverData = {...driverData!, 'license_expiry': cachedLicenseExpiry.toString()};
+                driverData = {...driverData, 'license_expiry': cachedLicenseExpiry.toString()};
                 print('🔐 DEBUG: Merged license_expiry from cache');
               }
             }
@@ -827,7 +837,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         );
         print('🔐 DEBUG: Profile loaded successfully');
       } else {
-        final lastError = lastResponse?.error ?? 'No profile data returned';
+        final lastError = lastResponse.error ?? 'No profile data returned';
         print('🔐 DEBUG: Profile load failed: $lastError');
 
         // In silent/background mode, don't overwrite state on transient failure
@@ -874,7 +884,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       final token = StorageService.getAuthToken();
       if (token != null && token.isNotEmpty) {
-        await ApiService.post(AppConfig.logoutEndpoint);
+        // Send the refresh token: it is what the server blacklists. Without it the
+        // session stays valid server-side, and this one lasts years.
+        final refresh = StorageService.getRefreshToken();
+        await ApiService.post(
+          AppConfig.logoutEndpoint,
+          data: refresh != null && refresh.isNotEmpty ? {'refresh': refresh} : null,
+        );
       }
     } catch (e) {
       // Continue with logout even if API call fails

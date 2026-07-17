@@ -2,7 +2,6 @@ import 'dart:io' show Platform;
 import 'package:onesignal_flutter/onesignal_flutter.dart';
 import '../config/app_config.dart';
 import 'api_service.dart';
-import 'notification_service.dart';
 import 'navigation_service.dart';
 
 /// Service for handling push notifications using OneSignal

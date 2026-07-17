@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:geolocator/geolocator.dart';
 import '../models/trip_model.dart';
 import 'location_service_resolver.dart';
-import 'routing_service.dart';
 
 class RealtimeDistanceTracker {
   static Timer? _distanceUpdateTimer;
@@ -84,8 +83,13 @@ class RealtimeDistanceTracker {
       _onDistanceError = onDistanceError;
       _onProgressUpdate = onProgressUpdate;
 
-      // Get initial route and distance
-      await _calculateInitialDistance();
+      // The initial route is NOT calculated here: map_screen.dart's
+      // _loadTripRoute is the authoritative, TripStop-aware route source and
+      // calls applyRoutePath() right after computing it. Doing an independent
+      // fetch here used to race that call — targeting the trip's final stop
+      // rather than the actual next stop — and whichever finished last won,
+      // sometimes clobbering the correct road-traced polyline with a wrong
+      // (or straight-line, on failure) one.
 
       // Start periodic distance updates
       _startPeriodicUpdates();
@@ -101,91 +105,16 @@ class RealtimeDistanceTracker {
   }
 
   /// Calculate initial route distance and coordinates
-  static Future<void> _calculateInitialDistance() async {
-    if (_currentTrip == null) return;
-
-    try {
-      final currentPosition =
-          await LocationServiceResolver.getCurrentPosition();
-      if (currentPosition == null) {
-        print('⚠️ No current position available for distance calculation');
-        return;
-      }
-
-      print('📏 Calculating initial route distance...');
-
-      // Get route information from Mapbox
-      final routeInfo = await RoutingService.getRouteInfo(
-        startLat: currentPosition.latitude,
-        startLng: currentPosition.longitude,
-        endLat: _currentTrip!.endLatitude!,
-        endLng: _currentTrip!.endLongitude!,
-      );
-
-      if (routeInfo != null) {
-        _totalTripDistance = routeInfo.distance;
-        _routeCoordinates = routeInfo.coordinates;
-        _distanceTraveled = 0.0;
-        _remainingDistance = _totalTripDistance;
-
-        print(
-          '✅ Route distance calculated: ${(_totalTripDistance! / 1000).toStringAsFixed(2)} km',
-        );
-        print('📊 Route coordinates: ${_routeCoordinates!.length} points');
-
-        // Notify initial distance
-        _onDistanceUpdate?.call(
-          _remainingDistance!,
-          _distanceTraveled!,
-          _totalTripDistance!,
-        );
-        _onProgressUpdate?.call(0.0); // 0% progress initially
-      } else {
-        print(
-          '⚠️ Could not get route information, using straight-line distance',
-        );
-        await _calculateStraightLineDistance();
-      }
-    } catch (e) {
-      print('❌ Error calculating initial distance: $e');
-      await _calculateStraightLineDistance();
-    }
-  }
-
-  /// Calculate straight-line distance as fallback
-  static Future<void> _calculateStraightLineDistance() async {
-    final currentPosition = await LocationServiceResolver.getCurrentPosition();
-    if (currentPosition == null || _currentTrip == null) return;
-
-    _totalTripDistance = Geolocator.distanceBetween(
-      currentPosition.latitude,
-      currentPosition.longitude,
-      _currentTrip!.endLatitude!,
-      _currentTrip!.endLongitude!,
-    );
-
-    _distanceTraveled = 0.0;
-    _remainingDistance = _totalTripDistance;
-
-    print(
-      '📏 Using straight-line distance: ${(_totalTripDistance! / 1000).toStringAsFixed(2)} km',
-    );
-
-    _onDistanceUpdate?.call(
-      _remainingDistance!,
-      _distanceTraveled!,
-      _totalTripDistance!,
-    );
-    _onProgressUpdate?.call(0.0);
-  }
-
   /// Start periodic distance updates
   static void _startPeriodicUpdates() {
     _distanceUpdateTimer?.cancel();
 
     _distanceUpdateTimer = Timer.periodic(_minUpdateInterval, (timer) async {
-      if (_currentTrip != null &&
-          LocationServiceResolver.getServiceStatus()['is_tracking']) {
+      // Don't gate on LocationServiceResolver's "is_tracking" flag: the map
+      // screen owns the GPS stream directly during an active trip and never
+      // flips that flag, which would otherwise starve this retry forever and
+      // leave the UI stuck on "Calculating...".
+      if (_currentTrip != null) {
         await _updateDistance();
       }
     });
@@ -240,12 +169,18 @@ class RealtimeDistanceTracker {
 
       print('📏 Updating distance calculation...');
 
+      // The initial calculation can miss (no GPS fix yet, routing API down);
+      // bootstrap the total here so "traveled" isn't pinned at 0 forever.
+      _totalTripDistance ??= _remainingDistanceMeters(currentPosition);
+
       final newRemainingDistance = _remainingDistanceMeters(currentPosition);
 
       // Calculate distance traveled
-      final newDistanceTraveled = _totalTripDistance != null
-          ? _totalTripDistance! - newRemainingDistance
-          : 0.0;
+      final newDistanceTraveled =
+          (_totalTripDistance! - newRemainingDistance).clamp(
+        0.0,
+        _totalTripDistance!,
+      );
 
       // Check for significant changes
       if (_remainingDistance != null) {

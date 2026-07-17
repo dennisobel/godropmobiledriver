@@ -32,9 +32,16 @@ class RealtimeUpdateService {
   static Function(Map<String, dynamic>)? onNotificationReceived;
 
   // Configuration
-  static const Duration _pollInterval = Duration(
-    seconds: 2,
-  ); // Poll every 2 seconds
+  //
+  // Each cycle fires listChats + getUnreadCount (plus one getChatMessages
+  // call per actively-open chat), all against the same per-user DRF
+  // throttle bucket (1000/hour ≈ 16.7/min — see project/settings/base.py).
+  // At the old 2s interval this alone burned >3600 req/hour — over 3x the
+  // entire budget — permanently exhausting the throttle and returning 429
+  // "Request was throttled" on unrelated endpoints (e.g. the students list)
+  // for as long as the app stayed open. 20s keeps it near-real-time while
+  // using a sane share of the budget.
+  static const Duration _pollInterval = Duration(seconds: 20);
 
   /// Start polling for updates
   static void startPolling({
@@ -239,7 +246,7 @@ class RealtimeUpdateService {
           final messages = messagesData
               .whereType<Map<String, dynamic>>()
               .map(
-                (msgJson) => Message.fromJson(msgJson as Map<String, dynamic>),
+                (msgJson) => Message.fromJson(msgJson),
               )
               .toList();
 
@@ -380,7 +387,7 @@ class RealtimeUpdateService {
             .whereType<Map<String, dynamic>>()
             .map(
               (chatJson) =>
-                  Conversation.fromJson(chatJson as Map<String, dynamic>),
+                  Conversation.fromJson(chatJson),
             )
             .toList();
 

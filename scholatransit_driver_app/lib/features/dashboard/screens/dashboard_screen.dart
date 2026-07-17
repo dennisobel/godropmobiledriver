@@ -267,7 +267,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     // Listen for auth changes - only reset on logout (initState handles initial load)
     ref.listen<AuthState>(authProvider, (previous, next) {
-      if (previous != null && !next.isAuthenticated && previous!.isAuthenticated) {
+      if (previous != null && !next.isAuthenticated && previous.isAuthenticated) {
         ref.read(tripProvider.notifier).resetState();
       }
     });
@@ -284,7 +284,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             color: Colors.white,
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.05),
+                color: Colors.black.withValues(alpha: 0.05),
                 blurRadius: 10,
                 offset: const Offset(0, 2),
               ),
@@ -410,7 +410,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   borderRadius: BorderRadius.circular(16.r),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF0052CC).withOpacity(0.3),
+                      color: const Color(0xFF0052CC).withValues(alpha: 0.3),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
@@ -490,7 +490,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                 child: Container(
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(12.r),
-                                    color: Colors.black.withOpacity(0.1),
+                                    color: Colors.black.withValues(alpha: 0.1),
                                   ),
                                   child: Center(
                                     child: Column(
@@ -511,8 +511,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                             fontWeight: FontWeight.w600,
                                             shadows: [
                                               Shadow(
-                                                color: Colors.black.withOpacity(
-                                                  0.5,
+                                                color: Colors.black.withValues(
+                                                  alpha: 0.5,
                                                 ),
                                                 blurRadius: 4,
                                                 offset: const Offset(0, 1),
@@ -662,14 +662,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         SizedBox(width: 12.w),
                         Expanded(
                           child: _QuickActionCard(
-                            icon: Icons.map,
-                            label: 'Map',
-                            onTap: () => context.go('/map'),
-                          ),
-                        ),
-                        SizedBox(width: 12.w),
-                        Expanded(
-                          child: _QuickActionCard(
                             icon: Icons.emergency,
                             label: 'Emergency',
                             onTap: () => context.go('/emergency'),
@@ -681,7 +673,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ),
               ),
 
-              SizedBox(height: 32.h),
+              // Clears both this page's own FAB and the floating bottom-nav
+              // pill + its center FAB (MainShell uses extendBody: true, so
+              // scroll content can otherwise run right under them).
+              SizedBox(height: 180.h),
             ],
           ),
             ),
@@ -701,7 +696,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       borderRadius: BorderRadius.circular(12.r),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.1),
+                          color: Colors.black.withValues(alpha: 0.1),
                           blurRadius: 10,
                           offset: const Offset(0, 4),
                         ),
@@ -737,38 +732,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
         ],
       ),
+      // The "go to map" FAB now lives in MainShell as the persistent
+      // bottom-nav center button (replacing the old Map tab), so this page
+      // only needs its own FAB for the no-active-trip "add a trip" shortcut.
       floatingActionButton: tripState.currentTrip != null
-          ? Tooltip(
-              message: 'Track your current trip location on the map',
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16.r),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF0052CC).withOpacity(0.3),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: FloatingActionButton.extended(
-                  onPressed: () => context.go('/map'),
-                  icon: const Icon(Icons.location_on, color: Colors.white),
-                  label: Text(
-                    'Track Location',
-                    style: GoogleFonts.poppins(
-                      fontSize: 14.sp,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                  ),
-                  backgroundColor: const Color(0xFF0052CC),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16.r),
-                  ),
-                ),
-              ),
-            )
+          ? null
           : Tooltip(
               message: 'Add a new trip to start tracking',
               child: Container(
@@ -776,7 +744,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   borderRadius: BorderRadius.circular(16.r),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF0052CC).withOpacity(0.3),
+                      color: const Color(0xFF0052CC).withValues(alpha: 0.3),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
@@ -825,7 +793,7 @@ class _VehicleCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(12.r),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 10,
               offset: const Offset(0, 2),
             ),
@@ -912,7 +880,7 @@ class _QuickActionCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(12.r),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 10,
               offset: const Offset(0, 2),
             ),
@@ -924,7 +892,7 @@ class _QuickActionCard extends StatelessWidget {
               width: 40.w,
               height: 40.w,
               decoration: BoxDecoration(
-                color: const Color(0xFF0052CC).withOpacity(0.1),
+                color: const Color(0xFF0052CC).withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8.r),
               ),
               child: Icon(icon, color: const Color(0xFF0052CC), size: 20.w),
@@ -963,7 +931,7 @@ class _ActiveTripBanner extends StatelessWidget {
                 'Current Trip',
                 style: GoogleFonts.poppins(
                   fontSize: 14.sp,
-                  color: Colors.white.withOpacity(0.8),
+                  color: Colors.white.withValues(alpha: 0.8),
                   fontWeight: FontWeight.w400,
                 ),
               ),
@@ -983,7 +951,7 @@ class _ActiveTripBanner extends StatelessWidget {
           width: 80.w,
           height: 60.h,
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.1),
+            color: Colors.white.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8.r),
           ),
           child: const Icon(
@@ -1010,7 +978,7 @@ class _NoActiveTripBanner extends StatelessWidget {
                 'No Active Trip',
                 style: GoogleFonts.poppins(
                   fontSize: 16.sp,
-                  color: Colors.white.withOpacity(0.8),
+                  color: Colors.white.withValues(alpha: 0.8),
                   fontWeight: FontWeight.w400,
                 ),
               ),
@@ -1030,7 +998,7 @@ class _NoActiveTripBanner extends StatelessWidget {
           width: 80.w,
           height: 60.h,
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.1),
+            color: Colors.white.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8.r),
           ),
           child: const Icon(

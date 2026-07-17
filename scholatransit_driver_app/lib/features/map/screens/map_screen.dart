@@ -2,12 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Visibility;
 import 'package:google_fonts/google_fonts.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:geocoding/geocoding.dart' as geocoding;
 import 'package:geolocator/geolocator.dart' as geolocator;
@@ -17,12 +16,15 @@ import '../../../core/providers/trip_provider.dart';
 import '../../../core/providers/location_provider.dart';
 import '../../../core/models/trip_model.dart';
 import '../../../core/models/student_model.dart';
+import '../../../core/models/navigation_leg_model.dart';
 import '../../../core/services/routing_service.dart';
 import '../../../core/services/route_mapping_service.dart';
 import '../../../core/services/realtime_distance_tracker.dart';
 import '../../../core/services/location_service_resolver.dart';
 import '../../../core/services/truck_h3_service.dart';
 import '../../../core/services/h3_mapbox_service.dart';
+import '../../../core/providers/trip_stops_provider.dart';
+import '../widgets/next_stop_card.dart';
 
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({super.key});
@@ -57,13 +59,37 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   String? _destinationStreetName;
   final Map<String, String> _geocodeCache = {};
 
-  // Route update throttling
-  DateTime? _lastRouteUpdate;
-  static const Duration _minRouteUpdateInterval = Duration(seconds: 3);
+  // Off-route re-routing. The drawn route is only true while the driver follows
+  // it; once they leave it (wrong turn, road closed, driver's own shortcut) the
+  // line has to be rebuilt from where they actually are — the ride-hailing
+  // behaviour drivers expect. Thresholds mirror the backend's nav leg
+  // (NAV_DEVIATION_METERS / NAV_MIN_RECOMPUTE_SECONDS) so the driver's map and
+  // the backoffice re-route at the same moment instead of disagreeing.
+  DateTime? _lastRerouteAt;
+  static const double _rerouteDeviationMeters = 60.0;
+  static const Duration _minRerouteInterval = Duration(seconds: 15);
+  // One stray fix shouldn't re-route; require a couple in a row off-path.
+  int _consecutiveOffRouteFixes = 0;
+  static const int _offRouteFixesBeforeReroute = 2;
 
   // Location guidance
   String? _locationGuidance;
   bool _showLocationGuidance = false;
+
+  // Collapses the map utility buttons (refresh, zoom-to-route, etc.) behind one toggle
+  bool _showMapTools = false;
+
+  // Shows/hides the bottom Next Stop card (Navigate/Arrived), toggled from the trip card
+  bool _showNextStopCard = true;
+
+  /// Clears MainShell's floating pill nav bar + center FAB (rendered on top
+  /// of this screen's content since MainShell uses extendBody), added to
+  /// every bottom-anchored element's original offset below.
+  double get _bottomChromeClearance => 100.h;
+
+  /// Last navigation-leg version actually drawn, so a GPS post that repeats
+  /// the same version (no geometry change) doesn't redraw the line.
+  int _appliedNavLegVersion = -1;
 
   // H3 geospatial indexing (additive - only used when AppConfig.enableH3Tracking)
   final Set<BigInt> _traveledH3Cells = {};
@@ -94,8 +120,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   String _lastMotionSource = 'raw';
   double _deadReckoningDistanceMeters = 0.0;
   Timer? _stationaryPulseTimer;
-  double _pulseRadius = 10.0;
-  bool _pulseGrowing = true;
+  final double _pulseRadius = 10.0;
+  final bool _pulseGrowing = true;
   static const String _vehicleSourceId = 'vehicle-puck-source';
   static const String _vehicleLayerId = 'vehicle-puck-layer';
   static const String _vehicleShadowLayerId = 'vehicle-puck-shadow-layer';
@@ -146,6 +172,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     super.dispose();
   }
 
+  /// The backend never sends `end_latitude`/`start_latitude` on the Trip
+  /// payload — that data lives on TripStop now — so `trip.endLatitude` is
+  /// always null in practice. Distance tracking and the legacy route-drawing
+  /// fallback both hard-gate on it, so without this they never run at all.
+  /// Fall back to the last (final) TripStop as the effective destination.
+  Trip _withStopFallbackDestination(Trip trip) {
+    if (trip.endLatitude != null && trip.endLongitude != null) return trip;
+    final stops = ref.read(tripStopsProvider).stops;
+    if (stops.isEmpty) return trip;
+    final last = stops.reduce((a, b) => a.sequence > b.sequence ? a : b);
+    if (last.latitude == null || last.longitude == null) return trip;
+    return trip.copyWith(
+      endLatitude: last.latitude,
+      endLongitude: last.longitude,
+    );
+  }
+
   void _handleTripStateChange(TripState? previous, TripState next) {
     if (!mounted) return;
 
@@ -168,7 +211,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       // Avoid restarting tracking for the same trip on every state emission.
       if (_trackedTripId != currentTripId) {
         _trackedTripId = currentTripId;
-        _startDistanceTracking(next.currentTrip!);
+        _startDistanceTracking(_withStopFallbackDestination(next.currentTrip!));
       }
     } else if (_mapboxMap != null &&
         (next.currentTrip == null || !next.currentTrip!.isActive)) {
@@ -238,6 +281,26 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Widget build(BuildContext context) {
     final tripState = ref.watch(tripProvider);
 
+    // Re-route the polyline whenever stop progression advances
+    // (driver tapped Arrived/Depart/Skip, or backend geofence auto-advanced).
+    ref.listen<TripStopsState>(tripStopsProvider, (prev, next) {
+      if (next.tripId != null && prev?.nextSequence != next.nextSequence) {
+        unawaited(_loadTripRoute());
+      }
+    });
+
+    // Backend-computed driver → next-stop road geometry, arriving inline on
+    // every GPS post (see NavigationLeg docs). This is the SAME source the
+    // backoffice's live map draws its road-traced line from — authoritative
+    // over the client-side multi-stop route this screen also computes for
+    // markers/distance figures, so it owns the drawn polyline exclusively.
+    ref.listen<TripState>(tripProvider, (prev, next) {
+      final leg = next.navigationLeg;
+      if (leg != null && leg.version != _appliedNavLegVersion) {
+        unawaited(_applyNavigationLeg(leg));
+      }
+    });
+
     return Scaffold(
       backgroundColor: const Color(0xFFF3F4F6),
       body: Stack(
@@ -302,6 +365,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               destinationStreetName: _destinationStreetName,
               nextPickupStopName: _nextPickupStopName,
               pendingPickupCount: _activeRouteMap?.stops.length,
+              isNextStopCardVisible: _showNextStopCard,
+              onToggleNextStopCard: () =>
+                  setState(() => _showNextStopCard = !_showNextStopCard),
             ),
           ),
           if (AppConfig.showVehicleTrackingDebugOverlay)
@@ -318,119 +384,98 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
 
-          // Current Location Button
-          Positioned(
-            bottom: 30.h,
-            right: 16.w,
-            child: Tooltip(
-              message: 'Center map on your current location',
-              child: _CurrentLocationButton(
-                onPressed: _centerMapOnCurrentLocation,
-              ),
-            ),
-          ),
-
-          // Debug Distance Button (only show when trip is active)
-          if (tripState.currentTrip != null)
+          // Next Stop card — ride-hailing style stop-by-stop navigation.
+          // Stays mounted and toggles via Visibility (not conditional
+          // inclusion in Stack.children) so show/hide is a pure paint/hit-test
+          // flip instead of a mount/unmount cycle.
+          //
+          // All bottom-anchored elements below add `_bottomChromeClearance`
+          // to their original offset: MainShell's Scaffold now uses
+          // extendBody so its floating pill nav + center FAB render on top
+          // of this screen's own content instead of pushing it up, so this
+          // screen has to clear that chrome itself.
+          if (tripState.currentTrip != null && tripState.currentTrip!.isActive)
             Positioned(
-              bottom: 90.h,
+              bottom: _bottomChromeClearance + 70.h,
+              left: 16.w,
               right: 16.w,
-              child: Tooltip(
-                message: 'Debug distance tracking for current trip',
-                child: _DebugDistanceButton(onPressed: _debugDistanceTracking),
-              ),
-            ),
-
-          // Force Distance Update Button (only show when trip is active)
-          if (tripState.currentTrip != null)
-            Positioned(
-              bottom: 150.h,
-              right: 16.w,
-              child: Tooltip(
-                message: 'Force update distance calculations',
-                child: _ForceDistanceUpdateButton(
-                  onPressed: _forceDistanceUpdate,
+              child: Visibility(
+                visible: _showNextStopCard,
+                maintainState: true,
+                maintainAnimation: true,
+                child: NextStopCard(
+                  driverLatitude:
+                      _currentLocation?.coordinates.lat.toDouble(),
+                  driverLongitude:
+                      _currentLocation?.coordinates.lng.toDouble(),
                 ),
               ),
             ),
 
-          // Check Conflicts Button
-          Positioned(
-            bottom: 210.h,
-            right: 16.w,
-            child: Tooltip(
-              message: 'Check for location service conflicts',
-              child: _CheckConflictsButton(onPressed: _checkLocationConflicts),
-            ),
-          ),
-
-          // Force Accept Location Button
-          Positioned(
-            bottom: 270.h,
-            right: 16.w,
-            child: Tooltip(
-              message: 'Force accept current location',
-              child: _ForceAcceptLocationButton(
-                onPressed: _forceAcceptLocation,
-              ),
-            ),
-          ),
-
-          // Force Restart Location Service Button
-          Positioned(
-            bottom: 330.h,
-            right: 16.w,
-            child: Tooltip(
-              message: 'Restart location service',
-              child: _ForceRestartLocationButton(
-                onPressed: _forceRestartLocationService,
-              ),
-            ),
-          ),
-
-          // Refresh Button
-          Positioned(
-            bottom: 90.h,
-            right: 16.w,
-            child: Tooltip(
-              message: 'Refresh map data and location',
-              child: _RefreshButton(onPressed: _refreshMapData),
-            ),
-          ),
-
-          // Test Green Marker Button
-          Positioned(
-            bottom: 150.h,
-            right: 16.w,
-            child: Tooltip(
-              message: 'Add test green marker for debugging',
-              child: _TestGreenMarkerButton(onPressed: _addTestGreenMarker),
-            ),
-          ),
-
-          // Zoom to Trip Route Button
-          if (tripState.currentTrip != null)
+          // Current Location Button — hidden during an active trip since the
+          // camera already auto-follows the vehicle (AppConfig.enableVehicleFollowCamera),
+          // which made this redundant ("does nothing" from the driver's perspective).
+          if (!(tripState.currentTrip != null && tripState.currentTrip!.isActive))
             Positioned(
-              bottom: 210.h,
+              bottom: _bottomChromeClearance + 30.h,
               right: 16.w,
               child: Tooltip(
-                message: 'Zoom to show trip route',
-                child: _ZoomToStartButton(
-                  onPressed: () => _zoomToTripRoute(tripState.currentTrip!),
+                message: 'Center map on your current location',
+                child: _CurrentLocationButton(
+                  onPressed: _centerMapOnCurrentLocation,
                 ),
               ),
             ),
 
-          // Toggle Route Visibility Button
-          if (tripState.currentTrip != null)
-            Positioned(
-              bottom: 270.h,
-              right: 16.w,
-              child: Tooltip(
-                message: 'Toggle route visibility on/off',
-                child: _ToggleRouteButton(onPressed: _toggleRouteVisibility),
+          // Map Tools Toggle — collapses the utility buttons below into one icon
+          Positioned(
+            bottom: _bottomChromeClearance + 90.h,
+            right: 16.w,
+            child: Tooltip(
+              message: _showMapTools ? 'Hide map tools' : 'Show map tools',
+              child: _MapToolsToggleButton(
+                isOpen: _showMapTools,
+                onPressed: () =>
+                    setState(() => _showMapTools = !_showMapTools),
               ),
             ),
+          ),
+
+          if (_showMapTools) ...[
+            // Refresh Button
+            Positioned(
+              bottom: _bottomChromeClearance + 150.h,
+              right: 16.w,
+              child: Tooltip(
+                message: 'Refresh map data and location',
+                child: _RefreshButton(onPressed: _refreshMapData),
+              ),
+            ),
+
+            // Zoom to Trip Route Button
+            if (tripState.currentTrip != null)
+              Positioned(
+                bottom: _bottomChromeClearance + 210.h,
+                right: 16.w,
+                child: Tooltip(
+                  message: 'Zoom to show trip route',
+                  child: _ZoomToStartButton(
+                    onPressed: () => _zoomToTripRoute(tripState.currentTrip!),
+                  ),
+                ),
+              ),
+
+            // Toggle Route Visibility Button
+            if (tripState.currentTrip != null)
+              Positioned(
+                bottom: _bottomChromeClearance + 270.h,
+                right: 16.w,
+                child: Tooltip(
+                  message: 'Toggle route visibility on/off',
+                  child: _ToggleRouteButton(onPressed: _toggleRouteVisibility),
+                ),
+              ),
+          ],
 
           // Location Guidance Banner
           if (_showLocationGuidance && _locationGuidance != null)
@@ -547,19 +592,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final pinBytes = await _vehiclePinImageBytes();
       final shadowBytes = await _vehiclePinShadowBytes();
 
-      if (_vehiclePinShadowAnnotation == null) {
-        _vehiclePinShadowAnnotation = await _pointAnnotationManager!.create(
+      _vehiclePinShadowAnnotation ??= await _pointAnnotationManager!.create(
           PointAnnotationOptions(
             geometry: _currentLocation!,
             image: shadowBytes,
             iconAnchor: IconAnchor.BOTTOM,
-            iconSize: 1.0,
+            iconSize: 0.55,
             iconOffset: [0.0, 4.0],
             iconOpacity: 0.45,
             symbolSortKey: 9998,
           ),
         );
-      }
 
       if (_vehiclePinAnnotation == null) {
         _vehiclePinAnnotation = await _pointAnnotationManager!.create(
@@ -567,7 +610,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             geometry: _currentLocation!,
             image: pinBytes,
             iconAnchor: IconAnchor.BOTTOM,
-            iconSize: 1.3,
+            iconSize: 0.7,
             symbolSortKey: 9999,
           ),
         );
@@ -679,7 +722,29 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final currentLng = currentPosition?.longitude ??
           _currentLocation?.coordinates.lng.toDouble();
 
-      final routeMap = await RouteMappingService.calculateLiveNavigationRoute(
+      // TripStopsNotifier loads on its own listener in parallel with this
+      // method — without waiting for it here, the very first route-load for
+      // a trip almost always races ahead of the stops fetch, sees an empty
+      // list, and drops into the straight-line fallback below instead of the
+      // real road-traced multi-stop route.
+      var tripStopsState = ref.read(tripStopsProvider);
+      if (tripStopsState.tripId != currentTrip.tripId) {
+        await ref.read(tripStopsProvider.notifier).loadStops(currentTrip.tripId);
+        if (!mounted || generation != _tripRouteLoadGeneration) return;
+        tripStopsState = ref.read(tripStopsProvider);
+      }
+
+      // Preferred: route through the backoffice-defined stops in their
+      // configured order (backend TripStop snapshot). Falls back to the
+      // legacy student-home nearest-neighbour route when no stop data exists.
+      var routeMap = await RouteMappingService.calculateRouteFromBackendStops(
+        trip: currentTrip,
+        tripStops: tripStopsState.stops,
+        currentLat: currentLat,
+        currentLng: currentLng,
+      );
+
+      routeMap ??= await RouteMappingService.calculateLiveNavigationRoute(
         trip: currentTrip,
         students: students,
         currentLat: currentLat,
@@ -689,6 +754,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       if (routeMap != null && routeMap.routePath.isNotEmpty) {
         if (!mounted || generation != _tripRouteLoadGeneration) return;
 
+        // Stable non-null alias for use inside closures below.
+        final loadedRouteMap = routeMap;
         _activeRouteMap = routeMap;
         _nextPickupStopName = routeMap.stops.isNotEmpty
             ? routeMap.stops.first.name
@@ -706,13 +773,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 currentTrip.endLatitude!,
               ),
             ),
-            image: await _createMarkerImage(Colors.red, '🏁', size: 45),
+            image: await _createMarkerImage(Colors.red, '🏁', size: 32),
           );
           _endLocationAnnotation =
               await _pointAnnotationManager!.create(endMarker);
         }
 
-        await _drawRouteFromPath(routeMap.routePath);
+        // The drawn line itself now comes exclusively from the backend
+        // navigation leg (_applyNavigationLeg) — not from this client-side
+        // route, which would otherwise race it. This still feeds the
+        // Remaining/Traveled/Duration figures from the full multi-stop route.
         await RealtimeDistanceTracker.applyRoutePath(
           coordinates: routeMap.routePath,
           totalDistanceMeters: routeMap.totalDistance,
@@ -720,9 +790,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
         if (mounted) {
           setState(() {
-            _remainingDistance = routeMap.totalDistance;
-            _totalTripDistance = routeMap.totalDistance;
-            _remainingTime = routeMap.totalDuration;
+            _remainingDistance = loadedRouteMap.totalDistance;
+            _totalTripDistance = loadedRouteMap.totalDistance;
+            _remainingTime = loadedRouteMap.totalDuration;
             _distanceTraveled = 0.0;
             _progressPercentage = 0.0;
           });
@@ -767,7 +837,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               currentTrip.endLatitude!,
             ),
           ),
-          image: await _createMarkerImage(Colors.red, '🏁', size: 45),
+          image: await _createMarkerImage(Colors.red, '🏁', size: 32),
         );
         _endLocationAnnotation =
             await _pointAnnotationManager!.create(endMarker);
@@ -776,7 +846,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
       _activeRouteMap = null;
       _nextPickupStopName = null;
-      await _drawRouteFromCurrentLocation(currentTrip);
+      await _drawRouteFromCurrentLocation(
+        _withStopFallbackDestination(currentTrip),
+      );
       if (!mounted || generation != _tripRouteLoadGeneration) return;
 
       print(
@@ -831,6 +903,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
       _pickupStopAnnotations.add(annotation);
     }
+  }
+
+  /// Draws the backend's driver → next-stop navigation leg — the one
+  /// road-traced line this screen should show, sourced the same way the
+  /// backoffice's live map draws it (see NavigationLeg docs), instead of the
+  /// client-side Mapbox/Google chaining this screen used to rely on.
+  Future<void> _applyNavigationLeg(NavigationLeg leg) async {
+    if (!mounted || leg.polyline == null || leg.polyline!.isEmpty) return;
+    final coordinates = RoutingService.decodePolyline(leg.polyline!);
+    if (coordinates.isEmpty) return;
+    await _drawRouteFromPath(coordinates);
+    _appliedNavLegVersion = leg.version;
   }
 
   Future<void> _drawRouteFromPath(List<Map<String, double>> path) async {
@@ -964,6 +1048,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           ), // Current location
           Position(trip.endLongitude!, trip.endLatitude!), // Destination
         ];
+
+        // Still surface a real distance instead of leaving the UI stuck on
+        // "Calculating..." when the routing API is unavailable.
+        final straightLineDistance = geolocator.Geolocator.distanceBetween(
+          currentLocation.latitude,
+          currentLocation.longitude,
+          trip.endLatitude!,
+          trip.endLongitude!,
+        );
+        if (mounted) {
+          setState(() {
+            _remainingDistance = straightLineDistance;
+            _totalTripDistance = straightLineDistance;
+            _distanceTraveled = 0.0;
+            _progressPercentage = 0.0;
+          });
+        }
       }
 
       // Create route line coordinates
@@ -975,7 +1076,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       // Create polyline annotation
       final polylineOptions = PolylineAnnotationOptions(
         geometry: routeLine,
-        lineColor: routeColor.value,
+        lineColor: routeColor.toARGB32(),
         lineWidth: 4.0,
         lineOpacity: 0.8,
       );
@@ -1063,6 +1164,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           Position(trip.startLongitude!, trip.startLatitude!), // Start point
           Position(trip.endLongitude!, trip.endLatitude!), // End point
         ];
+
+        // Still surface a real distance instead of leaving the UI stuck on
+        // "Calculating..." when the routing API is unavailable.
+        final straightLineDistance = geolocator.Geolocator.distanceBetween(
+          trip.startLatitude!,
+          trip.startLongitude!,
+          trip.endLatitude!,
+          trip.endLongitude!,
+        );
+        if (mounted) {
+          setState(() {
+            _remainingDistance = straightLineDistance;
+            _totalTripDistance = straightLineDistance;
+            _distanceTraveled = 0.0;
+            _progressPercentage = 0.0;
+          });
+        }
       }
 
       // Create route line coordinates
@@ -1074,7 +1192,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       // Create polyline annotation
       final polylineOptions = PolylineAnnotationOptions(
         geometry: routeLine,
-        lineColor: routeColor.value,
+        lineColor: routeColor.toARGB32(),
         lineWidth: 4.0,
         lineOpacity: 0.8,
       );
@@ -1105,9 +1223,108 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _handleIncomingVehicleLocation(position);
     RealtimeDistanceTracker.forceDistanceUpdate();
     _updateRouteLineForProgress();
+    _checkRouteDeviation(position);
     if (AppConfig.enableH3Tracking) {
       _updateH3FromPosition(position);
     }
+  }
+
+  /// Shortest distance (meters) from a point to segment AB.
+  ///
+  /// Local equirectangular projection centred on the point — accurate to well
+  /// under a meter at trip scale, and cheap enough to run on every GPS fix.
+  double _pointToSegmentMeters(
+    double pLat,
+    double pLng,
+    double aLat,
+    double aLng,
+    double bLat,
+    double bLng,
+  ) {
+    final mx = 111320.0 * math.cos(pLat * math.pi / 180.0);
+    const my = 110540.0;
+
+    final ax = (aLng - pLng) * mx;
+    final ay = (aLat - pLat) * my;
+    final bx = (bLng - pLng) * mx;
+    final by = (bLat - pLat) * my;
+
+    final dx = bx - ax;
+    final dy = by - ay;
+    final segLenSq = dx * dx + dy * dy;
+    if (segLenSq == 0) return math.sqrt(ax * ax + ay * ay);
+
+    // Project the point (at the origin) onto AB, clamped to the segment.
+    var t = -(ax * dx + ay * dy) / segLenSq;
+    t = t.clamp(0.0, 1.0);
+    final cx = ax + t * dx;
+    final cy = ay + t * dy;
+    return math.sqrt(cx * cx + cy * cy);
+  }
+
+  /// How far the driver is from the drawn route line, in meters.
+  double? _distanceToActiveRouteMeters(double lat, double lng) {
+    final path = _activeRouteMap?.routePath;
+    if (path == null || path.length < 2) return null;
+
+    double? best;
+    for (var i = 0; i < path.length - 1; i++) {
+      final a = path[i];
+      final b = path[i + 1];
+      final aLat = a['latitude'], aLng = a['longitude'];
+      final bLat = b['latitude'], bLng = b['longitude'];
+      if (aLat == null || aLng == null || bLat == null || bLng == null) continue;
+
+      final d = _pointToSegmentMeters(lat, lng, aLat, aLng, bLat, bLng);
+      if (best == null || d < best) {
+        best = d;
+        if (best < 1.0) break; // already on the line
+      }
+    }
+    return best;
+  }
+
+  /// Rebuild the route when the driver has genuinely left it.
+  ///
+  /// Guarded three ways so normal driving never triggers routing traffic: the
+  /// driver must be beyond [_rerouteDeviationMeters] of the line, on several
+  /// fixes in a row, and at most once per [_minRerouteInterval].
+  void _checkRouteDeviation(geolocator.Position position) {
+    final trip = ref.read(tripProvider).currentTrip;
+    if (trip == null || !trip.isActive) return;
+    if (_activeRouteMap == null) return;
+
+    final deviation = _distanceToActiveRouteMeters(
+      position.latitude,
+      position.longitude,
+    );
+    if (deviation == null) return;
+
+    if (deviation <= _rerouteDeviationMeters) {
+      _consecutiveOffRouteFixes = 0;
+      return;
+    }
+
+    // A wildly inaccurate fix can look like a deviation — don't trust it.
+    if (position.accuracy > 0 && position.accuracy > _rerouteDeviationMeters) {
+      return;
+    }
+
+    _consecutiveOffRouteFixes++;
+    if (_consecutiveOffRouteFixes < _offRouteFixesBeforeReroute) return;
+
+    final now = DateTime.now();
+    if (_lastRerouteAt != null &&
+        now.difference(_lastRerouteAt!) < _minRerouteInterval) {
+      return;
+    }
+
+    _lastRerouteAt = now;
+    _consecutiveOffRouteFixes = 0;
+    print(
+      '🔄 Off route by ${deviation.toStringAsFixed(0)} m — recalculating route',
+    );
+    unawaited(_loadTripRoute());
   }
 
   /// Drops duplicate / stale fixes so only one motion segment runs at a time.
@@ -1303,7 +1520,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Future<void> _updateH3Layer() async {
     if (!AppConfig.enableH3Tracking ||
         _mapboxMap == null ||
-        _traveledH3Cells.isEmpty) return;
+        _traveledH3Cells.isEmpty) {
+      return;
+    }
     try {
       final geoJson = H3MapboxService.cellsToGeoJsonString(_traveledH3Cells.toList());
       final source = await _mapboxMap!.style.getSource('h3-cells-source');
@@ -1376,225 +1595,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _updateRouteLineForProgress();
   }
 
-  /// Update route line to show only remaining portion based on progress
-  void _updateRouteLineForProgress() async {
-    if (_polylineAnnotationManager == null || _mapboxMap == null) {
-      print('❌ Cannot update route line - missing dependencies');
-      return;
-    }
-
-    // Throttle route updates to prevent excessive redraws
-    final now = DateTime.now();
-    if (_lastRouteUpdate != null &&
-        now.difference(_lastRouteUpdate!) < _minRouteUpdateInterval) {
-      print('🔄 Throttling route update (too frequent)');
-      return;
-    }
-    _lastRouteUpdate = now;
-
-    final tripState = ref.read(tripProvider);
-    final currentTrip = tripState.currentTrip;
-    if (currentTrip == null) {
-      print('❌ No active trip for route line update');
-      return;
-    }
-
-    try {
-      // Get current location
-      final currentLocation =
-          await LocationServiceResolver.getCurrentPosition();
-      if (currentLocation == null) {
-        print('❌ No current location for route line update');
-        return;
-      }
-
-      // Get remaining route coordinates based on current position
-      final remainingRouteCoordinates =
-          await RealtimeDistanceTracker.getRemainingRouteCoordinates();
-      if (remainingRouteCoordinates == null ||
-          remainingRouteCoordinates.isEmpty) {
-        print(
-          '❌ No remaining route coordinates available for route line update',
-        );
-        print('🔄 Falling back to current location route display...');
-        // Fall back to showing the route from current location if no remaining coordinates
-        await _drawRouteFromCurrentLocation(currentTrip);
-        return;
-      }
-
-      // Get current route progress for logging
-      final routeProgress =
-          await RealtimeDistanceTracker.getCurrentRouteProgress();
-      print(
-        '🔄 Updating route line - Route Progress: ${(routeProgress * 100).toStringAsFixed(1)}%, Remaining points: ${remainingRouteCoordinates.length}',
-      );
-
-      if (remainingRouteCoordinates.isEmpty) {
-        print('✅ Trip completed - clearing route line');
-        await _clearRoutePolyline();
-        return;
-      }
-
-      // Add current location as the starting point of remaining route
-      final currentLocationCoord = {
-        'latitude': currentLocation.latitude,
-        'longitude': currentLocation.longitude,
-      };
-
-      final updatedRouteCoordinates = [
-        currentLocationCoord,
-        ...remainingRouteCoordinates,
-      ];
-
-      // Convert to Position objects
-      final routePositions = updatedRouteCoordinates
-          .map((coord) => Position(coord['longitude']!, coord['latitude']!))
-          .toList();
-
-      // Remove existing route polyline
-      if (_routePolyline != null) {
-        await _polylineAnnotationManager!.delete(_routePolyline!);
-        _routePolyline = null;
-      }
-
-      // Create new route line with remaining portion
-      final routeLine = LineString(coordinates: routePositions);
-
-      // Use green color for better identification of current location to destination
-      Color routeColor = Colors.green;
-
-      // Create polyline annotation
-      final polylineOptions = PolylineAnnotationOptions(
-        geometry: routeLine,
-        lineColor: routeColor.value,
-        lineWidth: 4.0,
-        lineOpacity: 0.8,
-      );
-
-      _routePolyline = await _polylineAnnotationManager!.create(
-        polylineOptions,
-      );
-
-      print(
-        '✅ Route line updated - Remaining points: ${routePositions.length}, Color: ${routeColor.toString()}',
-      );
-    } catch (e) {
-      print('❌ Error updating route line for progress: $e');
-    }
-  }
-
-  /// Debug distance tracking
-  void _debugDistanceTracking() async {
-    print('\n🔍 DEBUG: Distance Tracking Status');
-    print('===================================');
-
-    // Get tracking status
-    final status = await RealtimeDistanceTracker.getTrackingStatus();
-    status.forEach((key, value) {
-      print('$key: $value');
-    });
-
-    // Get formatted distances
-    final distances = RealtimeDistanceTracker.getFormattedDistances();
-    print('\n📏 Formatted Distances:');
-    distances.forEach((key, value) {
-      print('$key: $value');
-    });
-
-    // Show current UI state
-    print('\n📱 Current UI State:');
-    print('_remainingDistance: $_remainingDistance');
-    print('_distanceTraveled: $_distanceTraveled');
-    print('_totalTripDistance: $_totalTripDistance');
-    print('_progressPercentage: $_progressPercentage');
-
-    // Force distance update
-    print('\n🔄 Forcing distance update...');
-    await RealtimeDistanceTracker.forceDistanceUpdate();
-
-    // Show current location
-    final currentLocation = await LocationServiceResolver.getCurrentPosition();
-    if (currentLocation != null) {
-      print('\n📍 Current Location:');
-      print('Latitude: ${currentLocation.latitude}');
-      print('Longitude: ${currentLocation.longitude}');
-      print('Accuracy: ${currentLocation.accuracy}m');
-      print('Speed: ${currentLocation.speed.toStringAsFixed(1)} m/s');
-    } else {
-      print('\n❌ No current location available');
-    }
-  }
-
-  /// Force distance update for testing
-  void _forceDistanceUpdate() async {
-    print('🔄 Manually forcing distance update...');
-    try {
-      await RealtimeDistanceTracker.forceDistanceUpdate();
-      print('✅ Distance update forced successfully');
-    } catch (e) {
-      print('❌ Error forcing distance update: $e');
-    }
-  }
-
-  /// Check for location service conflicts
-  void _checkLocationConflicts() async {
-    print('\n🔍 Checking for location service conflicts...');
-    try {
-      final conflicts = await LocationServiceResolver.checkConflicts();
-
-      print('🔍 Conflict Check Results:');
-      print('Has conflicts: ${conflicts['has_conflicts']}');
-
-      if (conflicts['conflicts'].isNotEmpty) {
-        print('❌ Conflicts found:');
-        for (final conflict in conflicts['conflicts']) {
-          print('  - $conflict');
-        }
-      }
-
-      if (conflicts['recommendations'].isNotEmpty) {
-        print('💡 Recommendations:');
-        for (final recommendation in conflicts['recommendations']) {
-          print('  - $recommendation');
-        }
-      }
-
-      print('📊 Service Status:');
-      final status = conflicts['service_status'] as Map<String, dynamic>;
-      status.forEach((key, value) {
-        print('  $key: $value');
-      });
-    } catch (e) {
-      print('❌ Error checking conflicts: $e');
-    }
-  }
-
-  /// Force accept current location (for testing)
-  void _forceAcceptLocation() async {
-    print('🆘 Force accepting current location...');
-    try {
-      final position = await LocationServiceResolver.getCurrentPosition();
-      if (position != null) {
-        LocationServiceResolver.forceAcceptLocation(position);
-        print('✅ Location force accepted: ${position.accuracy}m accuracy');
-      } else {
-        print('❌ No location available to force accept');
-      }
-    } catch (e) {
-      print('❌ Error force accepting location: $e');
-    }
-  }
-
-  /// Force restart location service (for debugging)
-  void _forceRestartLocationService() async {
-    print('🔄 Force restarting location service...');
-    try {
-      await LocationServiceResolver.forceRestart();
-      print('✅ Location service force restarted');
-    } catch (e) {
-      print('❌ Error force restarting location service: $e');
-    }
-  }
+  /// Previously redrew the polyline from RealtimeDistanceTracker's own
+  /// Previously redrew the polyline from RealtimeDistanceTracker's own
+  /// client-side route on every GPS tick. Disabled: the backend navigation
+  /// leg (_applyNavigationLeg) now owns the drawn line exclusively, and
+  /// redrawing it from here on the same GPS ticks would race that and
+  /// intermittently flip the map back to the old client-computed path.
+  void _updateRouteLineForProgress() {}
 
   /// Calculate remaining time to destination
   Future<Duration?> _calculateRemainingTime() async {
@@ -2387,36 +2394,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  void _addTestGreenMarker() async {
-    if (_mapboxMap == null || _pointAnnotationManager == null) {
-      print('❌ Cannot add test green marker - map not ready');
-      return;
-    }
-
-    try {
-      print('🟢 DEBUG: Adding test green marker...');
-
-      // Add a test green marker at a known location
-      final testPoint = Point(
-        coordinates: Position(36.817223, -1.286389), // Nairobi coordinates
-      );
-
-      final testGreenMarker = PointAnnotationOptions(
-        geometry: testPoint,
-        image: await _createMarkerImage(Colors.green, '🚀'),
-      );
-
-      await _pointAnnotationManager!.create(testGreenMarker);
-      print('✅ Test green marker added successfully');
-    } catch (e) {
-      print('❌ Error adding test green marker: $e');
-    }
-  }
-
   Future<Uint8List> _createNumberedStopMarkerImage(
     String label, {
     required Color color,
-    double size = 44.0,
+    double size = 32.0,
   }) async {
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
@@ -2463,7 +2444,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Future<Uint8List> _createMarkerImage(
     Color color,
     String emoji, {
-    double size = 60.0,
+    double size = 40.0,
   }) async {
     print('🎨 DEBUG: Creating marker image - Color: $color, Emoji: $emoji');
 
@@ -2558,6 +2539,8 @@ class _TripDetailsCard extends StatefulWidget {
   final String? destinationStreetName;
   final String? nextPickupStopName;
   final int? pendingPickupCount;
+  final bool isNextStopCardVisible;
+  final VoidCallback? onToggleNextStopCard;
 
   const _TripDetailsCard({
     required this.tripState,
@@ -2571,6 +2554,8 @@ class _TripDetailsCard extends StatefulWidget {
     this.destinationStreetName,
     this.nextPickupStopName,
     this.pendingPickupCount,
+    this.isNextStopCardVisible = true,
+    this.onToggleNextStopCard,
   });
 
   @override
@@ -2589,6 +2574,17 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
     }
   }
 
+  /// Backend `duration` (minutes) is rarely populated for an in-progress
+  /// trip; fall back to elapsed time since departure so this doesn't sit on
+  /// "Not available" for the whole trip.
+  String _durationDisplay(Trip trip) {
+    if (trip.duration != null) return '${trip.duration} minutes';
+    if (trip.actualStart != null) {
+      return '${_formatRemainingTime(DateTime.now().difference(trip.actualStart!))} elapsed';
+    }
+    return 'Not available';
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentTrip = widget.tripState.currentTrip;
@@ -2599,7 +2595,7 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
         borderRadius: BorderRadius.circular(16.r),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -2652,6 +2648,27 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
                         ],
                       ),
                     ),
+                    if (currentTrip != null &&
+                        widget.onToggleNextStopCard != null) ...[
+                      GestureDetector(
+                        onTap: widget.onToggleNextStopCard,
+                        child: Container(
+                          padding: EdgeInsets.all(8.w),
+                          decoration: BoxDecoration(
+                            color: Colors.grey[100],
+                            borderRadius: BorderRadius.circular(8.r),
+                          ),
+                          child: Icon(
+                            widget.isNextStopCardVisible
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            color: Colors.grey[600],
+                            size: 20.w,
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 8.w),
+                    ],
                     if (currentTrip != null)
                       GestureDetector(
                         onTap: () {
@@ -2688,10 +2705,10 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
                         vertical: 10.h,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1E3A8A).withOpacity(0.08),
+                        color: const Color(0xFF1E3A8A).withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(10.r),
                         border: Border.all(
-                          color: const Color(0xFF1E3A8A).withOpacity(0.15),
+                          color: const Color(0xFF1E3A8A).withValues(alpha: 0.15),
                         ),
                       ),
                       child: Row(
@@ -2756,7 +2773,7 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
                         decoration: BoxDecoration(
                           color: _getStatusColor(
                             currentTrip.status,
-                          ).withOpacity(0.1),
+                          ).withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12.r),
                         ),
                         child: Text(
@@ -2821,7 +2838,7 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
                     Container(
                       padding: EdgeInsets.all(8.w),
                       decoration: BoxDecoration(
-                        color: Colors.yellow.withOpacity(0.2),
+                        color: Colors.yellow.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(8.r),
                       ),
                       child: Text(
@@ -2835,7 +2852,7 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
                   Container(
                     padding: EdgeInsets.all(16.w),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF667EEA).withOpacity(0.1),
+                      color: const Color(0xFF667EEA).withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(12.r),
                     ),
                     child: Column(
@@ -2979,15 +2996,6 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
                   ),
                   SizedBox(height: 12.h),
 
-                  if (currentTrip.startLocation != null)
-                    _TripDetailRow(
-                      icon: Icons.location_on,
-                      label: 'Start Location',
-                      value: currentTrip.startLocation!,
-                    ),
-
-                  if (currentTrip.startLocation != null) SizedBox(height: 12.h),
-
                   if (currentTrip.endLocation != null)
                     _TripDetailRow(
                       icon: Icons.flag,
@@ -3000,9 +3008,7 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
                   _TripDetailRow(
                     icon: Icons.schedule,
                     label: 'Duration',
-                    value: currentTrip.duration != null
-                        ? '${currentTrip.duration} minutes'
-                        : 'Not available',
+                    value: _durationDisplay(currentTrip),
                   ),
 
                   // ETA Information
@@ -3058,13 +3064,13 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
       padding: EdgeInsets.all(12.w),
       decoration: BoxDecoration(
         color: trip.isRunningLate
-            ? Colors.red.withOpacity(0.1)
-            : Colors.blue.withOpacity(0.1),
+            ? Colors.red.withValues(alpha: 0.1)
+            : Colors.blue.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(8.r),
         border: Border.all(
           color: trip.isRunningLate
-              ? Colors.red.withOpacity(0.3)
-              : Colors.blue.withOpacity(0.3),
+              ? Colors.red.withValues(alpha: 0.3)
+              : Colors.blue.withValues(alpha: 0.3),
           width: 1,
         ),
       ),
@@ -3092,7 +3098,7 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
                   decoration: BoxDecoration(
-                    color: Colors.red.withOpacity(0.2),
+                    color: Colors.red.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(4.r),
                   ),
                   child: Text(
@@ -3230,7 +3236,7 @@ class _CurrentLocationButton extends StatelessWidget {
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -3239,6 +3245,40 @@ class _CurrentLocationButton extends StatelessWidget {
       child: IconButton(
         onPressed: onPressed,
         icon: Icon(Icons.my_location, color: Colors.grey[700], size: 24.w),
+      ),
+    );
+  }
+}
+
+class _MapToolsToggleButton extends StatelessWidget {
+  final bool isOpen;
+  final VoidCallback onPressed;
+
+  const _MapToolsToggleButton({required this.isOpen, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 50.w,
+      height: 50.w,
+      decoration: BoxDecoration(
+        color: isOpen ? const Color(0xFF0052CC) : Colors.white,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.1),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: IconButton(
+        onPressed: onPressed,
+        icon: Icon(
+          isOpen ? Icons.close : Icons.more_vert,
+          color: isOpen ? Colors.white : Colors.grey[700],
+          size: 24.w,
+        ),
       ),
     );
   }
@@ -3259,7 +3299,7 @@ class _RefreshButton extends StatelessWidget {
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -3273,34 +3313,6 @@ class _RefreshButton extends StatelessWidget {
   }
 }
 
-class _TestGreenMarkerButton extends StatelessWidget {
-  final VoidCallback onPressed;
-
-  const _TestGreenMarkerButton({required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 50.w,
-      height: 50.w,
-      decoration: BoxDecoration(
-        color: Colors.green,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: IconButton(
-        onPressed: onPressed,
-        icon: Icon(Icons.place, color: Colors.white, size: 24.w),
-      ),
-    );
-  }
-}
 
 class _ZoomToStartButton extends StatelessWidget {
   final VoidCallback onPressed;
@@ -3317,7 +3329,7 @@ class _ZoomToStartButton extends StatelessWidget {
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -3346,7 +3358,7 @@ class _ToggleRouteButton extends StatelessWidget {
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -3379,7 +3391,7 @@ class _DistanceInfo extends StatelessWidget {
     return Container(
       padding: EdgeInsets.all(12.w),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(8.r),
       ),
       child: Column(
@@ -3428,7 +3440,7 @@ class _TimeInfo extends StatelessWidget {
     return Container(
       padding: EdgeInsets.all(12.w),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(8.r),
       ),
       child: Row(
@@ -3463,66 +3475,6 @@ class _TimeInfo extends StatelessWidget {
   }
 }
 
-// Debug Distance Button Widget
-class _DebugDistanceButton extends StatelessWidget {
-  final VoidCallback onPressed;
-
-  const _DebugDistanceButton({required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 50.w,
-      height: 50.w,
-      decoration: BoxDecoration(
-        color: Colors.orange,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: IconButton(
-        onPressed: onPressed,
-        icon: Icon(Icons.bug_report, color: Colors.white, size: 24.w),
-      ),
-    );
-  }
-}
-
-// Force Distance Update Button Widget
-class _ForceDistanceUpdateButton extends StatelessWidget {
-  final VoidCallback onPressed;
-
-  const _ForceDistanceUpdateButton({required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 50.w,
-      height: 50.w,
-      decoration: BoxDecoration(
-        color: Colors.purple,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: IconButton(
-        onPressed: onPressed,
-        icon: Icon(Icons.refresh, color: Colors.white, size: 24.w),
-      ),
-    );
-  }
-}
-
 // Location Guidance Banner Widget
 class _LocationGuidanceBanner extends StatelessWidget {
   final String message;
@@ -3539,11 +3491,11 @@ class _LocationGuidanceBanner extends StatelessWidget {
       margin: EdgeInsets.all(16.w),
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
-        color: Colors.orange.withOpacity(0.9),
+        color: Colors.orange.withValues(alpha: 0.9),
         borderRadius: BorderRadius.circular(12.r),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.2),
+            color: Colors.black.withValues(alpha: 0.2),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -3573,95 +3525,6 @@ class _LocationGuidanceBanner extends StatelessWidget {
   }
 }
 
-// Check Conflicts Button Widget
-class _CheckConflictsButton extends StatelessWidget {
-  final VoidCallback onPressed;
-
-  const _CheckConflictsButton({required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 50.w,
-      height: 50.w,
-      decoration: BoxDecoration(
-        color: Colors.red,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: IconButton(
-        onPressed: onPressed,
-        icon: Icon(Icons.bug_report, color: Colors.white, size: 24.w),
-      ),
-    );
-  }
-}
-
-// Force Accept Location Button Widget
-class _ForceAcceptLocationButton extends StatelessWidget {
-  final VoidCallback onPressed;
-
-  const _ForceAcceptLocationButton({required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 50.w,
-      height: 50.w,
-      decoration: BoxDecoration(
-        color: Colors.orange,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: IconButton(
-        onPressed: onPressed,
-        icon: Icon(Icons.location_on, color: Colors.white, size: 24.w),
-      ),
-    );
-  }
-}
-
-class _ForceRestartLocationButton extends StatelessWidget {
-  final VoidCallback onPressed;
-
-  const _ForceRestartLocationButton({required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 50.w,
-      height: 50.w,
-      decoration: BoxDecoration(
-        color: Colors.red,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: IconButton(
-        onPressed: onPressed,
-        icon: Icon(Icons.restart_alt, color: Colors.white, size: 24.w),
-      ),
-    );
-  }
-}
-
 class _VehicleDebugOverlay extends StatelessWidget {
   final double speedMps;
   final double bearing;
@@ -3685,7 +3548,7 @@ class _VehicleDebugOverlay extends StatelessWidget {
       width: 220.w,
       padding: EdgeInsets.all(10.w),
       decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.7),
+        color: Colors.black.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(10.r),
       ),
       child: DefaultTextStyle(

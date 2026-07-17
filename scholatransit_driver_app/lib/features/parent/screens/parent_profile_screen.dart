@@ -282,7 +282,7 @@ class ParentProfileScreen extends ConsumerWidget {
             radius: 20.r,
             backgroundColor: _getChildStatusColor(
               child.status,
-            ).withOpacity(0.1),
+            ).withValues(alpha: 0.1),
             child: Icon(
               Icons.child_care,
               size: 20.w,

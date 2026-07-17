@@ -935,7 +935,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     Container(
                       padding: EdgeInsets.all(12.w),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF8B5CF6).withOpacity(0.1),
+                        color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12.r),
                       ),
                       child: Icon(
@@ -1564,7 +1564,7 @@ class _VoiceRecordingPreviewDialogState
                   width: 48.w,
                   height: 48.w,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEF4444).withOpacity(0.1),
+                    color: const Color(0xFFEF4444).withValues(alpha: 0.1),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
@@ -1655,7 +1655,7 @@ class _VoiceRecordingPreviewDialogState
                                 BoxShadow(
                                   color: const Color(
                                     0xFF8B5CF6,
-                                  ).withOpacity(0.3),
+                                  ).withValues(alpha: 0.3),
                                   blurRadius: 12,
                                   spreadRadius: 2,
                                 ),

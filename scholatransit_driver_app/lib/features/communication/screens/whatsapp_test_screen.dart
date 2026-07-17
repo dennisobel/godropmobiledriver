@@ -221,8 +221,8 @@ class _WhatsAppTestScreenState extends State<WhatsAppTestScreen> {
                   color:
                       _result!.contains('successfully') ||
                           _result!.contains('launched')
-                      ? Colors.green.withOpacity(0.1)
-                      : Colors.red.withOpacity(0.1),
+                      ? Colors.green.withValues(alpha: 0.1)
+                      : Colors.red.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8.r),
                   border: Border.all(
                     color:
@@ -252,7 +252,7 @@ class _WhatsAppTestScreenState extends State<WhatsAppTestScreen> {
             Container(
               padding: EdgeInsets.all(16.w),
               decoration: BoxDecoration(
-                color: Colors.blue.withOpacity(0.1),
+                color: Colors.blue.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8.r),
                 border: Border.all(color: Colors.blue),
               ),

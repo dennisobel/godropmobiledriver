@@ -113,15 +113,15 @@ class EmergencyAlertDetailsScreen extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            _getSeverityColor(severity).withOpacity(0.1),
-            _getSeverityColor(severity).withOpacity(0.05),
+            _getSeverityColor(severity).withValues(alpha: 0.1),
+            _getSeverityColor(severity).withValues(alpha: 0.05),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(16.r),
         border: Border.all(
-          color: _getSeverityColor(severity).withOpacity(0.3),
+          color: _getSeverityColor(severity).withValues(alpha: 0.3),
           width: 1,
         ),
       ),
@@ -133,7 +133,7 @@ class EmergencyAlertDetailsScreen extends StatelessWidget {
               Container(
                 padding: EdgeInsets.all(12.w),
                 decoration: BoxDecoration(
-                  color: _getSeverityColor(severity).withOpacity(0.2),
+                  color: _getSeverityColor(severity).withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(12.r),
                 ),
                 child: Icon(
@@ -193,9 +193,9 @@ class EmergencyAlertDetailsScreen extends StatelessWidget {
     return Container(
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: color.withOpacity(0.3), width: 1),
+        border: Border.all(color: color.withValues(alpha: 0.3), width: 1),
       ),
       child: Column(
         children: [
@@ -272,7 +272,7 @@ class EmergencyAlertDetailsScreen extends StatelessWidget {
         border: Border.all(color: Colors.grey[200]!, width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),

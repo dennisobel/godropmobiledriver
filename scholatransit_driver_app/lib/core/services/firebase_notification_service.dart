@@ -1,10 +1,8 @@
 import 'dart:io' show Platform;
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/timezone.dart' as tz;
 import '../config/app_config.dart';
 import '../services/api_service.dart';
-import 'notification_service.dart';
 import 'navigation_service.dart';
 
 /// Top-level background message handler

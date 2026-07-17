@@ -31,7 +31,7 @@ class StudentCard extends StatelessWidget {
           ),
           boxShadow: [
             BoxShadow(
-              color: statusColor.withOpacity(0.1),
+              color: statusColor.withValues(alpha: 0.1),
               blurRadius: 8,
               offset: const Offset(0, 2),
               spreadRadius: 0,
@@ -52,7 +52,7 @@ class StudentCard extends StatelessWidget {
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: statusColor.withOpacity(0.2),
+                      color: statusColor.withValues(alpha: 0.2),
                       blurRadius: 6,
                       spreadRadius: 1,
                     ),
@@ -64,7 +64,7 @@ class StudentCard extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: AvatarColorUtils.getColorForName(student.firstName)
-                        .withOpacity(0.1),
+                        .withValues(alpha: 0.1),
                   ),
                   child: student.profileImage != null
                       ? ClipOval(
@@ -323,7 +323,7 @@ class _ActionButton extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10.r),
               ),
               elevation: 1,
-              shadowColor: color.withOpacity(0.3),
+              shadowColor: color.withValues(alpha: 0.3),
             ),
           );
 

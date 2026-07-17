@@ -175,10 +175,10 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
                             Container(
                               padding: EdgeInsets.all(12.w),
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.2),
+                                color: Colors.white.withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(12.r),
                                 border: Border.all(
-                                  color: Colors.white.withOpacity(0.3),
+                                  color: Colors.white.withValues(alpha: 0.3),
                                   width: 1,
                                 ),
                               ),
@@ -214,7 +214,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
                                   Text(
                                     'Report an issue or emergency situation',
                                     style: TextStyle(
-                                      color: Colors.white.withOpacity(0.9),
+                                      color: Colors.white.withValues(alpha: 0.9),
                                       fontSize: 14.sp,
                                       height: 1.4,
                                     ),
@@ -328,7 +328,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
                                     boxShadow: [
                                       BoxShadow(
                                         color: AppTheme.primaryColor
-                                            .withOpacity(0.3),
+                                            .withValues(alpha: 0.3),
                                         blurRadius: 8,
                                         offset: const Offset(0, 4),
                                       ),
@@ -460,7 +460,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
         borderRadius: BorderRadius.circular(20.r),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -477,7 +477,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
                 Container(
                   padding: EdgeInsets.all(12.w),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withOpacity(0.1),
+                    color: AppTheme.primaryColor.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12.r),
                   ),
                   child: Icon(icon, color: AppTheme.primaryColor, size: 24.w),
@@ -518,7 +518,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
         border: Border.all(color: const Color(0xFFE5E7EB), width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 4,
             offset: const Offset(0, 2),
           ),
@@ -538,7 +538,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
             margin: EdgeInsets.all(12.w),
             padding: EdgeInsets.all(8.w),
             decoration: BoxDecoration(
-              color: AppTheme.primaryColor.withOpacity(0.1),
+              color: AppTheme.primaryColor.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8.r),
             ),
             child: Icon(icon, color: AppTheme.primaryColor, size: 20.w),
@@ -592,7 +592,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
                 boxShadow: isSelected
                     ? [
                         BoxShadow(
-                          color: AppTheme.primaryColor.withOpacity(0.3),
+                          color: AppTheme.primaryColor.withValues(alpha: 0.3),
                           blurRadius: 8,
                           offset: const Offset(0, 4),
                         ),
@@ -652,7 +652,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
                 boxShadow: isSelected
                     ? [
                         BoxShadow(
-                          color: (severity['color'] as Color).withOpacity(0.3),
+                          color: (severity['color'] as Color).withValues(alpha: 0.3),
                           blurRadius: 8,
                           offset: const Offset(0, 4),
                         ),
@@ -756,7 +756,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
           return Container(
             decoration: BoxDecoration(
               color: isSelected
-                  ? AppTheme.primaryColor.withOpacity(0.1)
+                  ? AppTheme.primaryColor.withValues(alpha: 0.1)
                   : Colors.transparent,
               border: Border(
                 bottom: BorderSide(color: const Color(0xFFE5E7EB), width: 1),
@@ -805,7 +805,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
         gradient: LinearGradient(
           colors: [
             AppTheme.primaryColor,
-            AppTheme.primaryColor.withOpacity(0.8),
+            AppTheme.primaryColor.withValues(alpha: 0.8),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -813,7 +813,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
         borderRadius: BorderRadius.circular(20.r),
         boxShadow: [
           BoxShadow(
-            color: AppTheme.primaryColor.withOpacity(0.4),
+            color: AppTheme.primaryColor.withValues(alpha: 0.4),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -843,7 +843,7 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
                   Container(
                     padding: EdgeInsets.all(8.w),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
+                      color: Colors.white.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(8.r),
                     ),
                     child: Icon(Icons.send, color: Colors.white, size: 24.w),

@@ -121,53 +121,43 @@ class _SimpleBottomNavigationState extends State<SimpleBottomNavigation> {
 
   @override
   Widget build(BuildContext context) {
-    // Debug: Log current unread count
-    print('🔴 BottomNav: Building with unread count: $_unreadCount, should show badge: ${_unreadCount > 0}');
-
-    return Container(
-      color: Colors.white,
-      child: SafeArea(
+    // Floating rounded pill, inset from the screen edges — NOT a flush
+    // full-width bar — so the center FAB (added by MainShell via
+    // centerDocked) visibly overlaps its top edge instead of just sitting on
+    // top of a flat rectangle. No top margin/padding here: the pill's own
+    // top edge must be this widget's top edge for centerDocked's alignment
+    // math to land in the right place.
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(24.w, 0, 24.w, 12.h),
         child: Container(
-          height: 60.h,
-          padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
+          height: 64.h,
+          padding: EdgeInsets.symmetric(horizontal: 12.w),
           decoration: BoxDecoration(
             color: Colors.white,
-            border: Border(
-              top: BorderSide(color: Colors.grey.withOpacity(0.2), width: 0.5),
-            ),
+            borderRadius: BorderRadius.circular(32.r),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.12),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              _buildNavItem(
-                icon: Icons.home_outlined,
-                activeIcon: Icons.home_rounded,
-                label: 'Home',
-                index: 0,
-              ),
-              _buildNavItem(
-                icon: Icons.calendar_month_outlined,
-                activeIcon: Icons.calendar_month_rounded,
-                label: 'Schedule',
-                index: 1,
-              ),
-              _buildNavItem(
-                icon: Icons.school_outlined,
-                activeIcon: Icons.school_rounded,
-                label: 'Students',
-                index: 2,
-              ),
-              _buildNavItem(
-                icon: Icons.map_outlined,
-                activeIcon: Icons.map_rounded,
-                label: 'Map',
-                index: 3,
-              ),
+              _buildNavItem(icon: Icons.home_outlined, activeIcon: Icons.home_rounded, index: 0),
+              _buildNavItem(icon: Icons.calendar_month_outlined, activeIcon: Icons.calendar_month_rounded, index: 1),
+              // Reserves room for the center FAB (added by MainShell) so it
+              // doesn't overlap the Schedule/Students tap targets.
+              SizedBox(width: 56.w),
+              _buildNavItem(icon: Icons.school_outlined, activeIcon: Icons.school_rounded, index: 2),
               _buildNavItem(
                 icon: Icons.chat_bubble_outline,
                 activeIcon: Icons.chat_bubble,
-                label: 'Conversations',
-                index: 4,
+                index: 3,
                 showBadge: _unreadCount > 0,
               ),
             ],
@@ -180,81 +170,60 @@ class _SimpleBottomNavigationState extends State<SimpleBottomNavigation> {
   Widget _buildNavItem({
     required IconData icon,
     required IconData activeIcon,
-    required String label,
     required int index,
     bool showBadge = false,
   }) {
     final isActive = widget.currentIndex == index;
 
-    // Debug: Log badge state for conversation icon
-    if (index == 4) {
-      print('🔴 BottomNav: Conversation icon - showBadge: $showBadge');
-    }
-
     return GestureDetector(
       onTap: () => widget.onTap(index),
-      child: Container(
-        padding: EdgeInsets.symmetric(vertical: 2.h, horizontal: 8.w),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // Icon with badge wrapper
-            SizedBox(
-              width: 24.w,
-              height: 24.w,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Center(
-                    child: Icon(
-                      isActive ? activeIcon : icon,
-                      size: 20.w,
-                      color: isActive ? AppTheme.primaryColor : AppTheme.textTertiary,
-                    ),
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 24.w,
+            height: 24.w,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Center(
+                  child: Icon(
+                    isActive ? activeIcon : icon,
+                    size: 22.w,
+                    color: isActive ? AppTheme.primaryColor : AppTheme.textTertiary,
                   ),
-                  // Red badge indicator for unread messages
-                  if (showBadge && index == 4)
-                    Positioned(
-                      right: -2.w,
-                      top: -2.h,
-                      child: Container(
-                        width: 12.w,
-                        height: 12.w,
-                        decoration: BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Colors.white,
-                            width: 1.5,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.red.withOpacity(0.9),
-                              blurRadius: 3,
-                              spreadRadius: 0.5,
-                            ),
-                          ],
-                        ),
+                ),
+                // Red badge indicator for unread messages
+                if (showBadge)
+                  Positioned(
+                    right: -2.w,
+                    top: -2.h,
+                    child: Container(
+                      width: 12.w,
+                      height: 12.w,
+                      decoration: BoxDecoration(
+                        color: Colors.red,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 1.5),
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
-            SizedBox(height: 1.h),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 8.sp,
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
-                color: isActive ? AppTheme.primaryColor : AppTheme.textTertiary,
-              ),
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+          ),
+          SizedBox(height: 5.h),
+          // Small active-tab dot instead of a text label
+          Container(
+            width: 4.w,
+            height: 4.w,
+            decoration: BoxDecoration(
+              color: isActive ? AppTheme.primaryColor : Colors.transparent,
+              shape: BoxShape.circle,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

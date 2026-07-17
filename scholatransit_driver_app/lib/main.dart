@@ -166,6 +166,9 @@ class _GoDropAppState extends ConsumerState<GoDropApp>
     super.didChangeAppLifecycleState(state);
     BackgroundLocationService.handleAppLifecycleChange(state.name);
     if (state == AppLifecycleState.resumed) {
+      // Returning after a long background stint: renew the access token before
+      // anything below tries to use it, so the driver never sees a failed load.
+      unawaited(ApiService.ensureFreshSession());
       _startStatusCheckIfAuthenticated();
       final tripState = ref.read(tripProvider);
       if (tripState.currentTrip != null) {

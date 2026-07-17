@@ -257,7 +257,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                                 vertical: 2.h,
                               ),
                               decoration: BoxDecoration(
-                                color: _getStatusColor(status).withOpacity(0.1),
+                                color: _getStatusColor(status).withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(3.r),
                               ),
                               child: Text(
@@ -278,7 +278,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                               decoration: BoxDecoration(
                                 color: _getSeverityColor(
                                   severity,
-                                ).withOpacity(0.1),
+                                ).withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(3.r),
                               ),
                               child: Text(
@@ -407,7 +407,7 @@ class _EmptyNotificationsView extends StatelessWidget {
             width: 80.w,
             height: 80.w,
             decoration: BoxDecoration(
-              color: const Color(0xFF3B82F6).withOpacity(0.1),
+              color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
             child: Icon(

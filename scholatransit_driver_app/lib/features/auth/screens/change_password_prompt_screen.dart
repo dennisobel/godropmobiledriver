@@ -83,7 +83,7 @@ class _ChangePasswordPromptScreenState
                   width: 80.w,
                   height: 80.h,
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withOpacity(0.1),
+                    color: AppTheme.primaryColor.withValues(alpha: 0.1),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(

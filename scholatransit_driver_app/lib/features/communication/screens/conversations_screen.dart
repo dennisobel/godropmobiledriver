@@ -74,7 +74,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     return showDialog<String>(
       context: context,
       barrierDismissible: true,
-      barrierColor: Colors.black.withOpacity(0.5),
+      barrierColor: Colors.black.withValues(alpha: 0.5),
       builder: (BuildContext context) {
         return Dialog(
           backgroundColor: Colors.transparent,
@@ -86,7 +86,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
               borderRadius: BorderRadius.circular(24.r),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.1),
+                  color: Colors.black.withValues(alpha: 0.1),
                   blurRadius: 30,
                   offset: const Offset(0, 15),
                 ),
@@ -117,7 +117,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       Container(
                         padding: EdgeInsets.all(12.w),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
+                          color: Colors.white.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(12.r),
                         ),
                         child: Icon(
@@ -143,7 +143,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                               'Enter parent\'s phone number to start WhatsApp chat',
                               style: GoogleFonts.poppins(
                                 fontSize: 14.sp,
-                                color: Colors.white.withOpacity(0.9),
+                                color: Colors.white.withValues(alpha: 0.9),
                                 fontWeight: FontWeight.w400,
                               ),
                             ),
@@ -263,7 +263,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                                 BoxShadow(
                                   color: const Color(
                                     0xFF3B82F6,
-                                  ).withOpacity(0.3),
+                                  ).withValues(alpha: 0.3),
                                   blurRadius: 8,
                                   offset: const Offset(0, 4),
                                 ),
@@ -290,7 +290,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                           color: const Color(0xFFF0F9FF),
                           borderRadius: BorderRadius.circular(8.r),
                           border: Border.all(
-                            color: const Color(0xFF0EA5E9).withOpacity(0.2),
+                            color: const Color(0xFF0EA5E9).withValues(alpha: 0.2),
                             width: 1,
                           ),
                         ),
@@ -367,7 +367,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                                   BoxShadow(
                                     color: const Color(
                                       0xFF10B981,
-                                    ).withOpacity(0.3),
+                                    ).withValues(alpha: 0.3),
                                     blurRadius: 8,
                                     offset: const Offset(0, 4),
                                   ),
@@ -426,7 +426,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     return showDialog<String>(
       context: context,
       barrierDismissible: true,
-      barrierColor: Colors.black.withOpacity(0.5),
+      barrierColor: Colors.black.withValues(alpha: 0.5),
       builder: (BuildContext context) {
         return Dialog(
           backgroundColor: Colors.transparent,
@@ -438,7 +438,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
               borderRadius: BorderRadius.circular(24.r),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.1),
+                  color: Colors.black.withValues(alpha: 0.1),
                   blurRadius: 30,
                   offset: const Offset(0, 15),
                 ),
@@ -469,7 +469,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       Container(
                         padding: EdgeInsets.all(12.w),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
+                          color: Colors.white.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(12.r),
                         ),
                         child: Icon(
@@ -495,7 +495,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                               'Enter parent\'s phone number to make a call',
                               style: GoogleFonts.poppins(
                                 fontSize: 14.sp,
-                                color: Colors.white.withOpacity(0.9),
+                                color: Colors.white.withValues(alpha: 0.9),
                                 fontWeight: FontWeight.w400,
                               ),
                             ),
@@ -615,7 +615,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                                 BoxShadow(
                                   color: const Color(
                                     0xFF3B82F6,
-                                  ).withOpacity(0.3),
+                                  ).withValues(alpha: 0.3),
                                   blurRadius: 8,
                                   offset: const Offset(0, 4),
                                 ),
@@ -642,7 +642,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                           color: const Color(0xFFF0F9FF),
                           borderRadius: BorderRadius.circular(8.r),
                           border: Border.all(
-                            color: const Color(0xFF0EA5E9).withOpacity(0.2),
+                            color: const Color(0xFF0EA5E9).withValues(alpha: 0.2),
                             width: 1,
                           ),
                         ),
@@ -719,7 +719,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                                   BoxShadow(
                                     color: const Color(
                                       0xFF10B981,
-                                    ).withOpacity(0.3),
+                                    ).withValues(alpha: 0.3),
                                     blurRadius: 8,
                                     offset: const Offset(0, 4),
                                   ),
@@ -1016,7 +1016,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         borderRadius: BorderRadius.circular(20.r),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF667eea).withOpacity(0.3),
+            color: const Color(0xFF667eea).withValues(alpha: 0.3),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -1030,7 +1030,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
               Container(
                 padding: EdgeInsets.all(12.w),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
+                  color: Colors.white.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(12.r),
                 ),
                 child: Icon(
@@ -1056,7 +1056,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       'Connect with parents and admin instantly',
                       style: GoogleFonts.poppins(
                         fontSize: 14.sp,
-                        color: Colors.white.withOpacity(0.9),
+                        color: Colors.white.withValues(alpha: 0.9),
                         fontWeight: FontWeight.w400,
                       ),
                     ),
@@ -1123,7 +1123,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         borderRadius: BorderRadius.circular(16.r),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -1141,7 +1141,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                 Container(
                   padding: EdgeInsets.all(16.w),
                   decoration: BoxDecoration(
-                    color: color.withOpacity(0.1),
+                    color: color.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12.r),
                   ),
                   child: Icon(icon, color: color, size: 28.w),
@@ -1233,13 +1233,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         borderRadius: BorderRadius.circular(12.r),
         border: Border.all(
           color: log.success
-              ? const Color(0xFF10B981).withOpacity(0.3)
-              : const Color(0xFFEF4444).withOpacity(0.3),
+              ? const Color(0xFF10B981).withValues(alpha: 0.3)
+              : const Color(0xFFEF4444).withValues(alpha: 0.3),
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -1250,7 +1250,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
           Container(
             padding: EdgeInsets.all(8.w),
             decoration: BoxDecoration(
-              color: _getTypeColor(log.type).withOpacity(0.1),
+              color: _getTypeColor(log.type).withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8.r),
             ),
             child: Text(log.type.icon, style: TextStyle(fontSize: 16.sp)),
@@ -1289,8 +1289,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
             decoration: BoxDecoration(
               color: log.success
-                  ? const Color(0xFF10B981).withOpacity(0.1)
-                  : const Color(0xFFEF4444).withOpacity(0.1),
+                  ? const Color(0xFF10B981).withValues(alpha: 0.1)
+                  : const Color(0xFFEF4444).withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12.r),
             ),
             child: Text(
@@ -1347,7 +1347,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         borderRadius: BorderRadius.circular(16.r),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF667eea).withOpacity(0.3),
+            color: const Color(0xFF667eea).withValues(alpha: 0.3),
             blurRadius: 15,
             offset: const Offset(0, 5),
           ),
@@ -1361,7 +1361,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
               Container(
                 padding: EdgeInsets.all(12.w),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
+                  color: Colors.white.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(12.r),
                 ),
                 child: Icon(Icons.history, color: Colors.white, size: 24.w),
@@ -1383,7 +1383,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       'View all your calls and messages',
                       style: GoogleFonts.poppins(
                         fontSize: 14.sp,
-                        color: Colors.white.withOpacity(0.9),
+                        color: Colors.white.withValues(alpha: 0.9),
                         fontWeight: FontWeight.w400,
                       ),
                     ),
@@ -1398,7 +1398,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
               Expanded(
                 child: Container(
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
+                    color: Colors.white.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(12.r),
                   ),
                   child: TextButton.icon(
@@ -1435,7 +1435,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
               SizedBox(width: 12.w),
               Container(
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
+                  color: Colors.white.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(12.r),
                 ),
                 child: IconButton(
@@ -1509,7 +1509,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -1527,7 +1527,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                 Container(
                   padding: EdgeInsets.all(12.w),
                   decoration: BoxDecoration(
-                    color: color.withOpacity(0.1),
+                    color: color.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12.r),
                   ),
                   child: Icon(icon, color: color, size: 24.w),

@@ -699,11 +699,44 @@ class MainShell extends ConsumerWidget {
     }
 
     return Scaffold(
+      extendBody: true,
       body: child,
       bottomNavigationBar: SimpleBottomNavigation(
         currentIndex: _getCurrentIndex(context),
         onTap: (index) => _onTap(context, index),
       ),
+      // Replaces the old "Map" tab: a persistent center-docked button,
+      // raised half above the bar between Schedule and Students, open from
+      // every tab — the common ride-hailing/delivery-app nav pattern.
+      floatingActionButton: Transform.translate(
+        // Nudges the button down further from centerDocked's default
+        // straddle-the-bar position, so more of it sits inside the pill.
+        offset: Offset(0, 14.h),
+        child: Tooltip(
+          message: 'Open map',
+          child: Container(
+            width: 48.w,
+            height: 48.w,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0052CC).withValues(alpha: 0.3),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: FloatingActionButton(
+              onPressed: () => context.go('/map'),
+              backgroundColor: const Color(0xFF0052CC),
+              shape: const CircleBorder(),
+              child: Icon(Icons.location_on, color: Colors.white, size: 20.w),
+            ),
+          ),
+        ),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
     );
   }
 
@@ -712,9 +745,8 @@ class MainShell extends ConsumerWidget {
     if (location.startsWith('/dashboard')) return 0;
     if (location.startsWith('/trips')) return 1;
     if (location.startsWith('/students')) return 2;
-    if (location.startsWith('/map')) return 3;
-    if (location.startsWith('/conversations')) return 4;
-    return 0;
+    if (location.startsWith('/conversations')) return 3;
+    return -1;
   }
 
   void _onTap(BuildContext context, int index) {
@@ -729,9 +761,6 @@ class MainShell extends ConsumerWidget {
         context.go('/students');
         break;
       case 3:
-        context.go('/map');
-        break;
-      case 4:
         context.go('/conversations');
         break;
     }
@@ -802,7 +831,7 @@ class ParentBottomNavigation extends StatelessWidget {
         color: Colors.white,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 10,
             offset: const Offset(0, -2),
           ),
@@ -840,7 +869,7 @@ class ParentBottomNavigation extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
         decoration: BoxDecoration(
           color: isSelected
-              ? const Color(0xFF0052CC).withOpacity(0.1)
+              ? const Color(0xFF0052CC).withValues(alpha: 0.1)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(8.r),
         ),
