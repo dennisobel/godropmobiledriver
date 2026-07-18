@@ -142,11 +142,11 @@ class AppConfig {
   static const double defaultLongitude = 36.817223;
   static const double locationAccuracyThreshold = 10.0; // meters
   /// GPS stream emits when the device moves at least this many meters (0 = time-based).
-  static const int locationStreamDistanceFilterMeters = 15;
+  static const int locationStreamDistanceFilterMeters = 10;
   /// Minimum seconds between live location POSTs while a trip is in progress.
-  static const int locationUpdateInterval = 12;
+  static const int locationUpdateInterval = 5;
   /// POST early when the device moves at least this many meters since the last POST.
-  static const int locationMinMovementMeters = 15;
+  static const int locationMinMovementMeters = 10;
   /// After a 429/rate-limit response, wait this many seconds before retrying.
   static const int locationRateLimitBackoffSeconds = 60;
   /// Enables smooth marker interpolation between GPS updates.

@@ -733,34 +733,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
         ],
       ),
-      // The "go to map" FAB now lives in MainShell as the persistent
-      // bottom-nav center button (replacing the old Map tab), so this page
-      // only needs its own FAB for the no-active-trip "add a trip" shortcut.
-      floatingActionButton: tripState.currentTrip != null
-          ? null
-          : Tooltip(
-              message: 'Add a new trip to start tracking',
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16.r),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF0052CC).withValues(alpha: 0.3),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: FloatingActionButton(
-                  onPressed: () => context.go('/trips'),
-                  backgroundColor: const Color(0xFF0052CC),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16.r),
-                  ),
-                  child: const Icon(Icons.add, color: Colors.white),
-                ),
-              ),
-            ),
+      // The "go to map" FAB lives in MainShell as the persistent bottom-nav
+      // center button (replacing the old Map tab); the schedule page (Trips
+      // tab) is already the way to start a trip, so this page has no FAB.
     );
   }
 }
