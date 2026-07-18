@@ -488,6 +488,12 @@ class ApiService {
           err = jsonDecode(err);
         } catch (_) {}
       }
+      // Plain string errors (e.g. "Trip cannot be completed until all
+      // required student check-ins are recorded.") don't decode above —
+      // return them as-is instead of falling through to a generic message.
+      if (err is String) {
+        return err.trim().isEmpty ? null : err.trim();
+      }
     }
     if (err is Map) {
       final errMap = Map<String, dynamic>.from(err);

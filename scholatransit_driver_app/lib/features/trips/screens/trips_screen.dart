@@ -55,110 +55,124 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      body: Column(
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [const Color(0xFF1E3A8A), const Color(0xFF3B82F6)],
-              ),
-            ),
-            child: SafeArea(
-              child: Padding(
-                padding: EdgeInsets.all(20.w),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'My schedule',
-                            style: GoogleFonts.poppins(
-                              fontSize: 24.sp,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                          SizedBox(height: 4.h),
-                          Text(
-                            '${trips.length} assignment${trips.length == 1 ? '' : 's'}',
-                            style: GoogleFonts.poppins(
-                              fontSize: 14.sp,
-                              color: Colors.white.withValues(alpha: 0.85),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: tripState.isLoading
-                          ? null
-                          : () {
-                              ref.read(tripProvider.notifier).loadDriverSchedule();
-                            },
-                      icon: Icon(Icons.refresh, color: Colors.white, size: 24.w),
-                      tooltip: 'Refresh',
-                    ),
-                  ],
+      body: NestedScrollView(
+        headerSliverBuilder: (context, innerBoxIsScrolled) => [
+          SliverAppBar(
+            expandedHeight: 150.h,
+            pinned: true,
+            elevation: 0,
+            backgroundColor: const Color(0xFF1E3A8A),
+            automaticallyImplyLeading: false,
+            flexibleSpace: FlexibleSpaceBar(
+              collapseMode: CollapseMode.parallax,
+              centerTitle: false,
+              titlePadding: EdgeInsetsDirectional.only(start: 20.w, bottom: 16.h),
+              title: Text(
+                'My schedule',
+                style: GoogleFonts.poppins(
+                  fontSize: 18.sp,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
                 ),
               ),
-            ),
-          ),
-
-          if (tripState.error != null && !tripState.isLoading)
-            Padding(
-              padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 0),
-              child: Material(
-                color: Colors.red.shade50,
-                borderRadius: BorderRadius.circular(8.r),
-                child: Padding(
-                  padding: EdgeInsets.all(12.w),
-                  child: Row(
-                    children: [
-                      Icon(Icons.error_outline, color: Colors.red.shade700, size: 20.w),
-                      SizedBox(width: 8.w),
-                      Expanded(
-                        child: Text(
-                          tripState.error!,
+              background: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [const Color(0xFF1E3A8A), const Color(0xFF3B82F6)],
+                  ),
+                ),
+                child: SafeArea(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(20.w, 20.h, 20.w, 52.h),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text(
+                          'My schedule',
                           style: GoogleFonts.poppins(
-                            fontSize: 13.sp,
-                            color: Colors.red.shade900,
+                            fontSize: 24.sp,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
                           ),
                         ),
-                      ),
-                    ],
+                        SizedBox(height: 4.h),
+                        Text(
+                          '${trips.length} assignment${trips.length == 1 ? '' : 's'}',
+                          style: GoogleFonts.poppins(
+                            fontSize: 14.sp,
+                            color: Colors.white.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-
-          Expanded(
-            child: tripState.isLoading
-                ? Center(
-                    child: CircularProgressIndicator(
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        const Color(0xFF3B82F6),
-                      ),
+            actions: [
+              IconButton(
+                onPressed: tripState.isLoading
+                    ? null
+                    : () {
+                        ref.read(tripProvider.notifier).loadDriverSchedule();
+                      },
+                icon: Icon(Icons.refresh, color: Colors.white, size: 24.w),
+                tooltip: 'Refresh',
+              ),
+            ],
+          ),
+        ],
+        body: tripState.isLoading
+            ? Center(
+                child: CircularProgressIndicator(
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    const Color(0xFF3B82F6),
+                  ),
+                ),
+              )
+            : trips.isEmpty
+            ? _EmptyState()
+            : RefreshIndicator(
+                onRefresh: () async {
+                  await ref.read(tripProvider.notifier).loadDriverSchedule();
+                },
+                child: ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      20.w,
+                      16.h,
+                      20.w,
+                      AppTheme.bottomNavClearance + 32.h,
                     ),
-                  )
-                : trips.isEmpty
-                ? _EmptyState()
-                : RefreshIndicator(
-                    onRefresh: () async {
-                      await ref.read(tripProvider.notifier).loadDriverSchedule();
-                    },
-                    child: ListView(
-                      padding: EdgeInsets.fromLTRB(
-                        20.w,
-                        16.h,
-                        20.w,
-                        AppTheme.bottomNavClearance + 32.h,
-                      ),
-                      children: [
-                        if (upcoming.isNotEmpty) ...[
+                    children: [
+                      if (tripState.error != null) ...[
+                        Material(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(8.r),
+                          child: Padding(
+                            padding: EdgeInsets.all(12.w),
+                            child: Row(
+                              children: [
+                                Icon(Icons.error_outline, color: Colors.red.shade700, size: 20.w),
+                                SizedBox(width: 8.w),
+                                Expanded(
+                                  child: Text(
+                                    tripState.error!,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 13.sp,
+                                      color: Colors.red.shade900,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: 16.h),
+                      ],
+                      if (upcoming.isNotEmpty) ...[
                           _ScheduleSectionTitle(
                             title: 'Upcoming',
                             subtitle:
@@ -221,8 +235,6 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
                       ],
                     ),
                   ),
-          ),
-        ],
       ),
     );
   }
