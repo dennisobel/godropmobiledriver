@@ -194,29 +194,16 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
     );
   }
 
-  /// Routes the card's quick "On Bus" / "Dropped" action through a real
-  /// checkin/checkout (not just the display-only tracking status) so it
-  /// counts toward validate_trip_ready_to_complete and End Trip isn't
-  /// blocked after the driver already marked everyone dropped off here.
-  Future<void> _checkStudent(
-    BuildContext context,
-    int studentId,
-    StudentStatus status,
-  ) async {
+  /// Routes the card's quick "On Bus" / "Dropped" action through the Bus
+  /// check-in/checkout hub (QR, PIN, or manual) instead of silently
+  /// recording a manual verification — the hub is the one place that offers
+  /// all three verification methods, and a check-in/out here needs to count
+  /// toward validate_trip_ready_to_complete or End Trip stays blocked.
+  void _checkStudent(BuildContext context, int studentId, StudentStatus status) {
     final isPickup = status == StudentStatus.onBus;
-    final result = await ref.read(tripProvider.notifier).verifyCheckinManual(
-          studentId: studentId,
-          isPickup: isPickup,
-        );
-    if (!result.success && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result.message ?? (isPickup ? 'Check-in failed' : 'Check-out failed'),
-          ),
-        ),
-      );
-    }
+    context.push(
+      '/students/check-in?mode=${isPickup ? 'pickup' : 'dropoff'}&studentId=$studentId',
+    );
   }
 }
 

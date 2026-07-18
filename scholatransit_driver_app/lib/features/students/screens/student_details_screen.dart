@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/models/student_model.dart';
 import '../../../core/providers/trip_provider.dart';
 import '../../../core/theme/app_theme.dart';
@@ -423,44 +424,21 @@ class StudentDetailsScreen extends ConsumerWidget {
   }
 }
 
-/// Direct check-in / check-out for this student, driven by their current
-/// status. Calls the same verified checkin flow as the scan/PIN hub (not the
-/// display-only tracking status), so it counts toward
-/// validate_trip_ready_to_complete and End Trip isn't blocked afterward.
-class _CheckInOutButton extends ConsumerStatefulWidget {
+/// Direct check-in / check-out entry point for this student, driven by
+/// their current status. Routes through the Bus check-in/checkout hub (QR,
+/// PIN, or manual — same as the map's Arrive flow) instead of silently
+/// recording a manual verification on tap: the hub is the one place that
+/// offers all three verification methods, so checkout should go through it
+/// too, not bypass it. The hub arrives pre-set to the right mode and with
+/// this student already selected on the PIN/Manual tabs.
+class _CheckInOutButton extends StatelessWidget {
   final Student student;
 
   const _CheckInOutButton({required this.student});
 
   @override
-  ConsumerState<_CheckInOutButton> createState() => _CheckInOutButtonState();
-}
-
-class _CheckInOutButtonState extends ConsumerState<_CheckInOutButton> {
-  bool _submitting = false;
-
-  Future<void> _submit(bool isPickup) async {
-    setState(() => _submitting = true);
-    final result = await ref.read(tripProvider.notifier).verifyCheckinManual(
-          studentId: widget.student.id,
-          isPickup: isPickup,
-        );
-    if (!mounted) return;
-    setState(() => _submitting = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          result.success
-              ? (isPickup ? '${widget.student.firstName} checked in.' : '${widget.student.firstName} checked out.')
-              : result.message ?? (isPickup ? 'Check-in failed' : 'Check-out failed'),
-        ),
-      ),
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final status = widget.student.status;
+    final status = student.status;
     if (status == StudentStatus.droppedOff) {
       return _banner(
         icon: Icons.check_circle,
@@ -481,17 +459,10 @@ class _CheckInOutButtonState extends ConsumerState<_CheckInOutButton> {
     return SizedBox(
       width: double.infinity,
       child: FilledButton.icon(
-        onPressed: _submitting ? null : () => _submit(isPickup),
-        icon: _submitting
-            ? SizedBox(
-                width: 18.w,
-                height: 18.w,
-                child: const CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation(Colors.white),
-                ),
-              )
-            : Icon(isPickup ? Icons.login : Icons.logout),
+        onPressed: () => context.push(
+          '/students/check-in?mode=${isPickup ? 'pickup' : 'dropoff'}&studentId=${student.id}',
+        ),
+        icon: Icon(isPickup ? Icons.login : Icons.logout),
         label: Text(isPickup ? 'Check in' : 'Check out'),
         style: FilledButton.styleFrom(
           backgroundColor: color,

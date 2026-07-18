@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/models/student_model.dart';
 import '../../../core/models/trip_model.dart';
@@ -11,12 +12,21 @@ import '../../../core/theme/app_theme.dart';
 
 /// Single place for **Scan QR** (opens camera/manual flows) and **PIN entry** check-in.
 class StudentCheckinHubScreen extends ConsumerStatefulWidget {
-  const StudentCheckinHubScreen({super.key, this.initialIsPickup = true});
+  const StudentCheckinHubScreen({
+    super.key,
+    this.initialIsPickup = true,
+    this.initialStudentId,
+  });
 
   /// Starting mode — e.g. the map's Arrive button sends the driver here
   /// pre-set to checkout at a dropoff stop instead of always defaulting to
   /// check-in.
   final bool initialIsPickup;
+
+  /// Pre-selects a student on the PIN/Manual tabs — e.g. tapping "Check
+  /// out" on that student's own details page shouldn't force re-picking them
+  /// from the roster dropdown. QR still requires the physical scan/code.
+  final int? initialStudentId;
 
   @override
   ConsumerState<StudentCheckinHubScreen> createState() =>
@@ -28,7 +38,7 @@ class _StudentCheckinHubScreenState extends ConsumerState<StudentCheckinHubScree
   late TabController _tabController;
   final _pinController = TextEditingController();
   final _studentIdController = TextEditingController();
-  int? _selectedStudentId; // null until parent picks from trip list
+  late int? _selectedStudentId = widget.initialStudentId;
   late bool _isPickup = widget.initialIsPickup;
   bool _submitting = false;
 
@@ -96,25 +106,78 @@ class _StudentCheckinHubScreenState extends ConsumerState<StudentCheckinHubScree
     final students = tripState.students;
 
     return Scaffold(
-      backgroundColor: AppTheme.backgroundColor,
-      appBar: AppBar(
-        title: Text(_isPickup ? 'Bus check-in' : 'Bus check-out'),
-        bottom: TabBar(
+      backgroundColor: const Color(0xFFF8FAFC),
+      body: NestedScrollView(
+        headerSliverBuilder: (context, innerBoxIsScrolled) => [
+          SliverAppBar(
+            expandedHeight: 150.h,
+            pinned: true,
+            elevation: 0,
+            backgroundColor: const Color(0xFF1E3A8A),
+            centerTitle: false,
+            title: Text(
+              _isPickup ? 'Bus check-in' : 'Bus check-out',
+              style: GoogleFonts.poppins(
+                fontSize: 18.sp,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+            flexibleSpace: FlexibleSpaceBar(
+              collapseMode: CollapseMode.parallax,
+              background: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [const Color(0xFF1E3A8A), const Color(0xFF3B82F6)],
+                  ),
+                ),
+                child: SafeArea(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(20.w, 20.h, 20.w, 52.h),
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Text(
+                        '${students.length} student${students.length == 1 ? '' : 's'} on this trip',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14.sp,
+                          color: Colors.white.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(kTextTabBarHeight),
+              child: Container(
+                color: const Color(0xFF1E3A8A),
+                child: TabBar(
+                  controller: _tabController,
+                  labelColor: Colors.white,
+                  unselectedLabelColor: Colors.white70,
+                  indicatorColor: Colors.white,
+                  labelStyle: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                  tabs: const [
+                    Tab(icon: Icon(Icons.qr_code_scanner), text: 'Scan QR'),
+                    Tab(icon: Icon(Icons.pin), text: 'PIN'),
+                    Tab(icon: Icon(Icons.touch_app), text: 'Manual'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+        body: TabBarView(
           controller: _tabController,
-          tabs: const [
-            Tab(icon: Icon(Icons.qr_code_scanner), text: 'Scan QR'),
-            Tab(icon: Icon(Icons.pin), text: 'PIN'),
-            Tab(icon: Icon(Icons.touch_app), text: 'Manual'),
+          children: [
+            _buildScanTab(context),
+            _buildPinTab(context, students, tripState.currentTrip),
+            _buildManualTab(context, students, tripState.currentTrip),
           ],
         ),
-      ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildScanTab(context),
-          _buildPinTab(context, students, tripState.currentTrip),
-          _buildManualTab(context, students, tripState.currentTrip),
-        ],
       ),
     );
   }

@@ -328,6 +328,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               if (authState.isAuthenticated && authState.driver != null) {
                 return StudentCheckinHubScreen(
                   initialIsPickup: state.uri.queryParameters['mode'] != 'dropoff',
+                  initialStudentId:
+                      int.tryParse(state.uri.queryParameters['studentId'] ?? ''),
                 );
               }
               WidgetsBinding.instance.addPostFrameCallback((_) {
