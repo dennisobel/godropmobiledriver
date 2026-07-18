@@ -116,7 +116,12 @@ class _StudentCheckinHubScreenState extends ConsumerState<StudentCheckinHubScree
 
   Widget _buildScanTab(BuildContext context) {
     return SingleChildScrollView(
-      padding: EdgeInsets.all(20.w),
+      padding: EdgeInsets.fromLTRB(
+        20.w,
+        20.w,
+        20.w,
+        AppTheme.bottomNavClearance + 20.w,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -152,7 +157,12 @@ class _StudentCheckinHubScreenState extends ConsumerState<StudentCheckinHubScree
     Trip? currentTrip,
   ) {
     return SingleChildScrollView(
-      padding: EdgeInsets.all(20.w),
+      padding: EdgeInsets.fromLTRB(
+        20.w,
+        20.w,
+        20.w,
+        AppTheme.bottomNavClearance + 20.w,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -291,7 +301,12 @@ class _StudentCheckinHubScreenState extends ConsumerState<StudentCheckinHubScree
     Trip? currentTrip,
   ) {
     return SingleChildScrollView(
-      padding: EdgeInsets.all(20.w),
+      padding: EdgeInsets.fromLTRB(
+        20.w,
+        20.w,
+        20.w,
+        AppTheme.bottomNavClearance + 20.w,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

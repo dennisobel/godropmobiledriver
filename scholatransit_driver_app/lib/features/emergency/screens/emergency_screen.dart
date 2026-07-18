@@ -207,7 +207,12 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
 
           // Enhanced Content with animations
           SliverPadding(
-            padding: EdgeInsets.all(24.w),
+            padding: EdgeInsets.fromLTRB(
+              24.w,
+              24.w,
+              24.w,
+              AppTheme.bottomNavClearance + 24.w,
+            ),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
                 // Emergency Status Card

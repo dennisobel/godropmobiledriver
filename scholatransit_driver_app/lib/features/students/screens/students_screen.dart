@@ -110,7 +110,12 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                 }
               },
               child: ListView.builder(
-                padding: EdgeInsets.all(16.w),
+                padding: EdgeInsets.fromLTRB(
+                  16.w,
+                  16.h,
+                  16.w,
+                  AppTheme.bottomNavClearance + 16.h,
+                ),
                 itemCount: tripState.students.length,
                 itemBuilder: (context, index) {
                   final student = tripState.students[index];
@@ -126,12 +131,17 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
               ),
             ),
       floatingActionButton: tripState.currentTrip != null
-          ? FloatingActionButton.extended(
-              onPressed: () => context.go('/students/check-in'),
-              heroTag: 'check-in-hub',
-              icon: const Icon(Icons.fact_check_outlined),
-              label: const Text('Bus check-in'),
-              backgroundColor: AppTheme.primaryColor,
+          ? Padding(
+              // Clears MainShell's floating pill nav + center FAB, which
+              // would otherwise sit on top of this button's default corner.
+              padding: EdgeInsets.only(bottom: AppTheme.bottomNavClearance),
+              child: FloatingActionButton.extended(
+                onPressed: () => context.go('/students/check-in'),
+                heroTag: 'check-in-hub',
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Bus check-in'),
+                backgroundColor: AppTheme.primaryColor,
+              ),
             )
           : null,
     );

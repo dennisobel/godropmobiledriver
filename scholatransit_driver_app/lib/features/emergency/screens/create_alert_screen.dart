@@ -234,7 +234,12 @@ class _CreateAlertScreenState extends ConsumerState<CreateAlertScreen> {
 
           // Form Content
           SliverPadding(
-            padding: EdgeInsets.all(24.w),
+            padding: EdgeInsets.fromLTRB(
+              24.w,
+              24.w,
+              24.w,
+              AppTheme.bottomNavClearance + 24.w,
+            ),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
                 Form(

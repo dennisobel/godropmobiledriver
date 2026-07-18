@@ -159,7 +159,12 @@ class _DriverProfileScreenState extends ConsumerState<DriverProfileScreen> {
         ],
       ),
       body: SingleChildScrollView(
-        padding: EdgeInsets.all(16.w),
+        padding: EdgeInsets.fromLTRB(
+          16.w,
+          16.w,
+          16.w,
+          AppTheme.bottomNavClearance + 16.w,
+        ),
         child: Column(
           children: [
             // Profile Header

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/services/whatsapp_service.dart';
+import '../../../core/theme/app_theme.dart';
 
 class WhatsAppDebugScreen extends StatefulWidget {
   const WhatsAppDebugScreen({super.key});
@@ -148,7 +149,12 @@ class _WhatsAppDebugScreenState extends State<WhatsAppDebugScreen> {
         foregroundColor: Colors.white,
       ),
       body: Padding(
-        padding: EdgeInsets.all(16.w),
+        padding: EdgeInsets.fromLTRB(
+          16.w,
+          16.w,
+          16.w,
+          AppTheme.bottomNavClearance + 16.w,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

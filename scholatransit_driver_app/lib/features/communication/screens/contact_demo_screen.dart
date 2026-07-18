@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import '../../../core/services/contact_service.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/contact_picker_widget.dart';
 
 class ContactDemoScreen extends StatefulWidget {
@@ -82,7 +83,12 @@ class _ContactDemoScreenState extends State<ContactDemoScreen> {
         ),
       ),
       body: SingleChildScrollView(
-        padding: EdgeInsets.all(20.w),
+        padding: EdgeInsets.fromLTRB(
+          20.w,
+          20.w,
+          20.w,
+          AppTheme.bottomNavClearance + 20.w,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

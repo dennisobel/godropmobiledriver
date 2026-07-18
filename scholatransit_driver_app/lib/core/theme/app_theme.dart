@@ -3,6 +3,14 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
+  /// Clears MainShell's floating pill nav bar + center-docked FAB.
+  ///
+  /// MainShell's Scaffold uses extendBody: true so that chrome renders on
+  /// top of every screen instead of pushing it up — any scrollable content
+  /// needs this much extra bottom padding/spacing (in addition to its own
+  /// content padding) so the last item isn't hidden behind or under it.
+  static double get bottomNavClearance => 100.h;
+
   // Professional Blue Color Scheme - Trust, Security, Reliability
   // Primary Blue Palette (Inspired by Samsara, Verizon Connect, Fleetio)
   static const Color primaryColor = Color(

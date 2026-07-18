@@ -305,7 +305,9 @@ class StudentDetailsScreen extends ConsumerWidget {
                       ],
                     ),
 
-                  SizedBox(height: 100.h), // Bottom padding
+                  SizedBox(
+                    height: AppTheme.bottomNavClearance + 100.h,
+                  ), // Bottom padding
                 ],
               ),
             ),

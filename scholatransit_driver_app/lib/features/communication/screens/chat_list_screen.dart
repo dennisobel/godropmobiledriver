@@ -7,6 +7,7 @@ import '../../../core/models/conversation_model.dart';
 import '../../../core/services/communication_service.dart';
 import '../../../core/services/realtime_update_service.dart';
 import '../../../core/services/storage_service.dart';
+import '../../../core/theme/app_theme.dart';
 
 class ChatListScreen extends StatefulWidget {
   const ChatListScreen({super.key});
@@ -551,7 +552,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     return RefreshIndicator(
       onRefresh: _refreshChats,
       child: ListView.builder(
-        padding: EdgeInsets.only(bottom: 8.h),
+        padding: EdgeInsets.only(bottom: AppTheme.bottomNavClearance + 8.h),
         itemCount:
             (pinnedChats.isNotEmpty ? 1 : 0) +
             pinnedChats.length +

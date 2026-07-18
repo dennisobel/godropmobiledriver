@@ -12,6 +12,7 @@ import '../../../core/models/route_model.dart';
 import '../../../core/widgets/notification_badge.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/services/location_service_resolver.dart';
+import '../../../core/theme/app_theme.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -676,7 +677,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               // Clears both this page's own FAB and the floating bottom-nav
               // pill + its center FAB (MainShell uses extendBody: true, so
               // scroll content can otherwise run right under them).
-              SizedBox(height: 180.h),
+              SizedBox(height: AppTheme.bottomNavClearance + 80.h),
             ],
           ),
             ),

@@ -8,6 +8,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/providers/trip_provider.dart';
 import '../../../core/providers/location_provider.dart';
 import '../../../core/services/route_mapping_service.dart' show RouteMappingService, RouteMap, RouteStop;
+import '../../../core/theme/app_theme.dart';
 
 class RouteMappingScreen extends ConsumerStatefulWidget {
   final int tripId;
@@ -322,7 +323,15 @@ class _RouteMappingScreenState extends ConsumerState<RouteMappingScreen> {
 
                         // Route Summary
                         Container(
-                          padding: EdgeInsets.all(20.w),
+                          padding: EdgeInsets.fromLTRB(
+                            20.w,
+                            20.w,
+                            20.w,
+                            // Clears MainShell's floating pill nav + center
+                            // FAB, which would otherwise sit on top of the
+                            // stops list at the bottom of this card.
+                            AppTheme.bottomNavClearance + 20.w,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.white,
                             boxShadow: [

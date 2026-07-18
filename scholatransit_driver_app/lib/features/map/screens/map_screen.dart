@@ -85,7 +85,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// Clears MainShell's floating pill nav bar + center FAB (rendered on top
   /// of this screen's content since MainShell uses extendBody), added to
   /// every bottom-anchored element's original offset below.
-  double get _bottomChromeClearance => 100.h;
+  double get _bottomChromeClearance => AppTheme.bottomNavClearance;
 
   /// Last navigation-leg version actually drawn, so a GPS post that repeats
   /// the same version (no geometry change) doesn't redraw the line.

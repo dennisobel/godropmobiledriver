@@ -73,7 +73,12 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
         ],
       ),
       body: SingleChildScrollView(
-        padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 10.h),
+        padding: EdgeInsets.fromLTRB(
+          20.w,
+          10.h,
+          20.w,
+          AppTheme.bottomNavClearance + 10.h,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

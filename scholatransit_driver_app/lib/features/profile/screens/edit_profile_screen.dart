@@ -138,7 +138,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         ],
       ),
       body: SingleChildScrollView(
-        padding: EdgeInsets.all(16.w),
+        padding: EdgeInsets.fromLTRB(
+          16.w,
+          16.w,
+          16.w,
+          AppTheme.bottomNavClearance + 16.w,
+        ),
         child: Form(
           key: _formKey,
           child: Column(

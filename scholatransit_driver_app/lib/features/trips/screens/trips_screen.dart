@@ -7,6 +7,7 @@ import '../../../core/providers/trip_provider.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../../../core/models/trip_model.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/theme/app_theme.dart';
 import '../utils/trip_action_handler.dart';
 
 class TripsScreen extends ConsumerStatefulWidget {
@@ -150,7 +151,12 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
                       await ref.read(tripProvider.notifier).loadDriverSchedule();
                     },
                     child: ListView(
-                      padding: EdgeInsets.fromLTRB(20.w, 16.h, 20.w, 32.h),
+                      padding: EdgeInsets.fromLTRB(
+                        20.w,
+                        16.h,
+                        20.w,
+                        AppTheme.bottomNavClearance + 32.h,
+                      ),
                       children: [
                         if (upcoming.isNotEmpty) ...[
                           _ScheduleSectionTitle(

@@ -179,7 +179,12 @@ class SettingsScreen extends ConsumerWidget {
 
             // Contact Information
             Padding(
-              padding: EdgeInsets.fromLTRB(24.w, 0, 24.w, 32.h),
+              padding: EdgeInsets.fromLTRB(
+                24.w,
+                0,
+                24.w,
+                AppTheme.bottomNavClearance + 32.h,
+              ),
               child: Container(
                 padding: EdgeInsets.all(20.w),
                 decoration: BoxDecoration(

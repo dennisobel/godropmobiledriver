@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/providers/notification_provider.dart';
 import '../../../core/providers/emergency_provider.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/notification_item_card.dart';
 import 'emergency_alert_details_screen.dart';
 
@@ -151,7 +152,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
 
     return ListView.builder(
-      padding: EdgeInsets.zero,
+      // Clears MainShell's floating pill nav + center FAB, which would
+      // otherwise sit on top of the last item.
+      padding: EdgeInsets.only(bottom: AppTheme.bottomNavClearance),
       itemCount: allItems.length,
       itemBuilder: (context, index) {
         final item = allItems[index];

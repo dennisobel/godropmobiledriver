@@ -14,6 +14,7 @@ import '../../../core/models/conversation_model.dart';
 import '../../../core/services/communication_service.dart';
 import '../../../core/services/storage_service.dart';
 import '../../../core/services/realtime_update_service.dart';
+import '../../../core/theme/app_theme.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/voice_message_bubble.dart';
 import '../widgets/image_message_bubble.dart';
@@ -1196,13 +1197,18 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             _buildHeader(),
             Expanded(child: _buildMessagesList()),
-            ChatInputField(
-              controller: _messageController,
-              onSend: _sendMessage,
-              onVoiceRecord: _startVoiceRecording,
-              onVoiceStop: _stopVoiceRecording,
-              isRecording: _isRecording,
-              onAttachment: _handleAttachment,
+            Padding(
+              // Clears MainShell's floating pill nav + center FAB, which
+              // would otherwise sit on top of this input bar.
+              padding: EdgeInsets.only(bottom: AppTheme.bottomNavClearance),
+              child: ChatInputField(
+                controller: _messageController,
+                onSend: _sendMessage,
+                onVoiceRecord: _startVoiceRecording,
+                onVoiceStop: _stopVoiceRecording,
+                isRecording: _isRecording,
+                onAttachment: _handleAttachment,
+              ),
             ),
           ],
         ),

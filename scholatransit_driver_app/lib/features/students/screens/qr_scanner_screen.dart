@@ -193,7 +193,9 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
 
         // Action Buttons
         Positioned(
-          bottom: 30.h,
+          // Clears MainShell's floating pill nav + center FAB, which would
+          // otherwise sit on top of these buttons.
+          bottom: AppTheme.bottomNavClearance + 30.h,
           left: 16.w,
           right: 16.w,
           child: Column(
