@@ -5,10 +5,13 @@ class AppConfig {
   //   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8001/  (Android emulator)
   //   flutter run --dart-define=API_BASE_URL=http://localhost:8001/  (web/desktop only)
   // Must end with a trailing slash (apiBaseUrl concatenates directly).
-  // Default for local development (change as needed for your setup).
+  // Default targets the production VPS — a build that omits the define (e.g.
+  // a manual release build, or the "PRODUCTION backend" launch config in
+  // .vscode/launch.json) must still work, not silently hit localhost on the
+  // device itself. Always pass the define explicitly when testing locally.
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://localhost:8001/',
+    defaultValue: 'http://148.230.122.207:8001/',
   );
 
   static const String apiVersion = '/api/v1';
