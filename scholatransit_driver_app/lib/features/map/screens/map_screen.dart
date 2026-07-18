@@ -212,6 +212,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       if (_trackedTripId != currentTripId) {
         _trackedTripId = currentTripId;
         _startDistanceTracking(_withStopFallbackDestination(next.currentTrip!));
+        // Get the route line on screen immediately instead of waiting for
+        // this device's own GPS to warm up and complete a POST cycle — the
+        // backend already has (or can cheaply compute) a leg from the trip's
+        // last-known position.
+        unawaited(ref.read(tripProvider.notifier).fetchNavigationLeg());
       }
     } else if (_mapboxMap != null &&
         (next.currentTrip == null || !next.currentTrip!.isActive)) {

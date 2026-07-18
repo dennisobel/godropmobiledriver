@@ -997,17 +997,43 @@ class TripNotifier extends StateNotifier<TripState> {
       }
 
       if (response.success) {
-        final navJson = response.data?['navigation'];
-        if (navJson is Map<String, dynamic>) {
-          final leg = NavigationLeg.fromJson(navJson)
-              .mergeWithPrevious(state.navigationLeg);
-          state = state.copyWith(navigationLeg: leg);
-        }
+        _applyNavigationLegJson(response.data?['navigation']);
       }
 
       return response.success;
     } catch (e) {
       return false;
+    }
+  }
+
+  void _applyNavigationLegJson(dynamic navJson) {
+    if (navJson is Map<String, dynamic>) {
+      final leg = NavigationLeg.fromJson(navJson)
+          .mergeWithPrevious(state.navigationLeg);
+      state = state.copyWith(navigationLeg: leg);
+    }
+  }
+
+  /// On-demand navigation leg fetch — for when the map opens (or a trip
+  /// becomes active) and shouldn't have to wait for this device's own GPS
+  /// pipeline to complete a fix + throttled POST cycle (can take 30s+ on a
+  /// cold GPS fix) before showing a route line. The backend computes this
+  /// from the trip's last-known position (seeded at trip start, updated on
+  /// every GPS post — see Trip.start_trip), so it's typically instant: either
+  /// a cache hit on the already-computed leg, or a single fresh Directions
+  /// call, not a wait on this phone's hardware.
+  Future<void> fetchNavigationLeg() async {
+    final trip = state.currentTrip;
+    if (trip == null) return;
+    try {
+      final response = await ApiService.get<Map<String, dynamic>>(
+        AppConfig.navigationLegEndpoint(trip.tripId),
+      );
+      if (response.success) {
+        _applyNavigationLegJson(response.data?['navigation']);
+      }
+    } catch (_) {
+      // Best-effort — the live GPS path will populate this shortly regardless.
     }
   }
 

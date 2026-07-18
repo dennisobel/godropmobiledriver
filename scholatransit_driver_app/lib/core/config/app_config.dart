@@ -45,6 +45,13 @@ class AppConfig {
   static const String cancelTripEndpoint = '/tracking/trips/cancel/';
   static const String updateLocationEndpoint = '/tracking/trips/location/';
 
+  /// On-demand navigation leg (road geometry to the next stop), computed
+  /// server-side from the trip's last-known position if needed. Lets a
+  /// client get the drawn route immediately on load instead of waiting for
+  /// its own GPS pipeline to complete a full fix + POST cycle.
+  static String navigationLegEndpoint(String tripId) =>
+      '/tracking/trips/$tripId/navigation/';
+
   // Routes Endpoints
   static const String routesListEndpoint = '/routes/routes/';
   static const String routesAssignmentsEndpoint = '/routes/assignments/';
