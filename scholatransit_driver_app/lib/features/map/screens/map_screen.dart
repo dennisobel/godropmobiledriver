@@ -329,7 +329,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     print('🗺️ DEBUG: Point annotation manager created');
                     print('🗺️ DEBUG: Polyline annotation manager created');
 
-                    _addTestMarker();
                     if (_mapStyleReady) {
                       await _initializeVehiclePinMarker();
                     }
@@ -495,27 +494,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         ],
       ),
     );
-  }
-
-  void _addTestMarker() async {
-    if (_mapboxMap == null || _pointAnnotationManager == null) return;
-
-    try {
-      // Add a test marker at a known location (Nairobi, Kenya)
-      final testPoint = Point(
-        coordinates: Position(36.817223, -1.286389), // Nairobi coordinates
-      );
-
-      final testMarker = PointAnnotationOptions(
-        geometry: testPoint,
-        image: await _createMarkerImage(Colors.purple, '🧪'),
-      );
-
-      await _pointAnnotationManager!.create(testMarker);
-      print('✅ Test marker added at Nairobi coordinates');
-    } catch (e) {
-      print('❌ Error adding test marker: $e');
-    }
   }
 
   Future<void> _addCurrentLocationMarker() async {
@@ -846,9 +824,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
       _activeRouteMap = null;
       _nextPickupStopName = null;
-      await _drawRouteFromCurrentLocation(
-        _withStopFallbackDestination(currentTrip),
-      );
+      // Deliberately not drawing a polyline here anymore: this fallback used
+      // to be a silent no-op (trip.endLatitude was always null, so its own
+      // guard bailed before drawing), but _withStopFallbackDestination now
+      // gives it a real destination — which meant it started actively
+      // drawing a green line to the trip's LAST stop (not the next one)
+      // whenever this fallback got reached, even transiently, only for the
+      // navigation leg to overwrite it moments later. That flash-then-vanish
+      // green line was the bug. The nav leg (_applyNavigationLeg) is the only
+      // thing that should draw this screen's route line now; distance
+      // figures still get a straight-line fallback via RealtimeDistanceTracker.
       if (!mounted || generation != _tripRouteLoadGeneration) return;
 
       print(
