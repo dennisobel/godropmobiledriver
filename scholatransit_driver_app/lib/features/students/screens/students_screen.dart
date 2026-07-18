@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/models/student_model.dart';
 import '../../../core/providers/trip_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../widgets/student_card.dart';
@@ -43,18 +44,17 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
             elevation: 0,
             backgroundColor: const Color(0xFF1E3A8A),
             automaticallyImplyLeading: false,
+            centerTitle: false,
+            title: Text(
+              'Students',
+              style: GoogleFonts.poppins(
+                fontSize: 18.sp,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
             flexibleSpace: FlexibleSpaceBar(
               collapseMode: CollapseMode.parallax,
-              centerTitle: false,
-              titlePadding: EdgeInsetsDirectional.only(start: 20.w, bottom: 16.h),
-              title: Text(
-                'Students',
-                style: GoogleFonts.poppins(
-                  fontSize: 18.sp,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
               background: Container(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -66,29 +66,17 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                 child: SafeArea(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(20.w, 20.h, 20.w, 52.h),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        Text(
-                          'Students',
-                          style: GoogleFonts.poppins(
-                            fontSize: 24.sp,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Text(
+                        tripState.currentTrip == null
+                            ? 'No active trip'
+                            : '$studentCount student${studentCount == 1 ? '' : 's'} on this trip',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14.sp,
+                          color: Colors.white.withValues(alpha: 0.85),
                         ),
-                        SizedBox(height: 4.h),
-                        Text(
-                          tripState.currentTrip == null
-                              ? 'No active trip'
-                              : '$studentCount student${studentCount == 1 ? '' : 's'} on this trip',
-                          style: GoogleFonts.poppins(
-                            fontSize: 14.sp,
-                            color: Colors.white.withValues(alpha: 0.85),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -182,11 +170,8 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                     final student = tripState.students[index];
                     return StudentCard(
                       student: student,
-                      onStatusUpdate: (status) {
-                        ref
-                            .read(tripProvider.notifier)
-                            .updateStudentStatus(student.id, status);
-                      },
+                      onStatusUpdate: (status) =>
+                          _checkStudent(context, student.id, status),
                     );
                   },
                 ),
@@ -207,6 +192,31 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
             )
           : null,
     );
+  }
+
+  /// Routes the card's quick "On Bus" / "Dropped" action through a real
+  /// checkin/checkout (not just the display-only tracking status) so it
+  /// counts toward validate_trip_ready_to_complete and End Trip isn't
+  /// blocked after the driver already marked everyone dropped off here.
+  Future<void> _checkStudent(
+    BuildContext context,
+    int studentId,
+    StudentStatus status,
+  ) async {
+    final isPickup = status == StudentStatus.onBus;
+    final result = await ref.read(tripProvider.notifier).verifyCheckinManual(
+          studentId: studentId,
+          isPickup: isPickup,
+        );
+    if (!result.success && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.message ?? (isPickup ? 'Check-in failed' : 'Check-out failed'),
+          ),
+        ),
+      );
+    }
   }
 }
 

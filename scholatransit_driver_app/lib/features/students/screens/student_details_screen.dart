@@ -180,6 +180,13 @@ class StudentDetailsScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Check in / check out — direct action, no need to go
+                  // through the scan/PIN hub for a student already open here.
+                  if (tripState.currentTrip != null) ...[
+                    _CheckInOutButton(student: student),
+                    SizedBox(height: 16.h),
+                  ],
+
                   // Quick Actions
                   _QuickActionsSection(student: student),
                   SizedBox(height: 24.h),
@@ -412,6 +419,108 @@ class StudentDetailsScreen extends ConsumerWidget {
     // TODO: Implement maps functionality
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Opening maps at $latitude, $longitude...')),
+    );
+  }
+}
+
+/// Direct check-in / check-out for this student, driven by their current
+/// status. Calls the same verified checkin flow as the scan/PIN hub (not the
+/// display-only tracking status), so it counts toward
+/// validate_trip_ready_to_complete and End Trip isn't blocked afterward.
+class _CheckInOutButton extends ConsumerStatefulWidget {
+  final Student student;
+
+  const _CheckInOutButton({required this.student});
+
+  @override
+  ConsumerState<_CheckInOutButton> createState() => _CheckInOutButtonState();
+}
+
+class _CheckInOutButtonState extends ConsumerState<_CheckInOutButton> {
+  bool _submitting = false;
+
+  Future<void> _submit(bool isPickup) async {
+    setState(() => _submitting = true);
+    final result = await ref.read(tripProvider.notifier).verifyCheckinManual(
+          studentId: widget.student.id,
+          isPickup: isPickup,
+        );
+    if (!mounted) return;
+    setState(() => _submitting = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.success
+              ? (isPickup ? '${widget.student.firstName} checked in.' : '${widget.student.firstName} checked out.')
+              : result.message ?? (isPickup ? 'Check-in failed' : 'Check-out failed'),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = widget.student.status;
+    if (status == StudentStatus.droppedOff) {
+      return _banner(
+        icon: Icons.check_circle,
+        color: AppTheme.studentDroppedOff,
+        label: 'Checked out — dropped off',
+      );
+    }
+    if (status == StudentStatus.absent) {
+      return _banner(
+        icon: Icons.cancel_outlined,
+        color: AppTheme.errorColor,
+        label: 'Marked absent',
+      );
+    }
+
+    final isPickup = status == StudentStatus.waiting;
+    final color = isPickup ? AppTheme.primaryColor : AppTheme.successColor;
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        onPressed: _submitting ? null : () => _submit(isPickup),
+        icon: _submitting
+            ? SizedBox(
+                width: 18.w,
+                height: 18.w,
+                child: const CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation(Colors.white),
+                ),
+              )
+            : Icon(isPickup ? Icons.login : Icons.logout),
+        label: Text(isPickup ? 'Check in' : 'Check out'),
+        style: FilledButton.styleFrom(
+          backgroundColor: color,
+          padding: EdgeInsets.symmetric(vertical: 14.h),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+        ),
+      ),
+    );
+  }
+
+  Widget _banner({required IconData icon, required Color color, required String label}) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(vertical: 14.h, horizontal: 16.w),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: color, size: 20.sp),
+          SizedBox(width: 10.w),
+          Text(
+            label,
+            style: TextStyle(color: color, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
     );
   }
 }

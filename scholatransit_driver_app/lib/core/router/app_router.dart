@@ -286,7 +286,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
               // Only allow drivers - block all other users
               if (authState.isAuthenticated && authState.driver != null) {
-                return const QRScannerScreen();
+                return QRScannerScreen(
+                  initialIsPickup: state.uri.queryParameters['mode'] != 'dropoff',
+                );
               }
               // Block non-drivers and redirect to login
               WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -305,7 +307,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
               // Only allow drivers - block all other users
               if (authState.isAuthenticated && authState.driver != null) {
-                return const SimpleQRScannerScreen();
+                return SimpleQRScannerScreen(
+                  initialIsPickup: state.uri.queryParameters['mode'] != 'dropoff',
+                );
               }
               // Block non-drivers and redirect to login
               WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -322,7 +326,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) {
               final authState = ref.watch(authProvider);
               if (authState.isAuthenticated && authState.driver != null) {
-                return const StudentCheckinHubScreen();
+                return StudentCheckinHubScreen(
+                  initialIsPickup: state.uri.queryParameters['mode'] != 'dropoff',
+                );
               }
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 context.go('/login');

@@ -11,7 +11,12 @@ import '../../../core/theme/app_theme.dart';
 
 /// Single place for **Scan QR** (opens camera/manual flows) and **PIN entry** check-in.
 class StudentCheckinHubScreen extends ConsumerStatefulWidget {
-  const StudentCheckinHubScreen({super.key});
+  const StudentCheckinHubScreen({super.key, this.initialIsPickup = true});
+
+  /// Starting mode — e.g. the map's Arrive button sends the driver here
+  /// pre-set to checkout at a dropoff stop instead of always defaulting to
+  /// check-in.
+  final bool initialIsPickup;
 
   @override
   ConsumerState<StudentCheckinHubScreen> createState() =>
@@ -24,7 +29,7 @@ class _StudentCheckinHubScreenState extends ConsumerState<StudentCheckinHubScree
   final _pinController = TextEditingController();
   final _studentIdController = TextEditingController();
   int? _selectedStudentId; // null until parent picks from trip list
-  bool _isPickup = true;
+  late bool _isPickup = widget.initialIsPickup;
   bool _submitting = false;
 
   @override
@@ -93,7 +98,7 @@ class _StudentCheckinHubScreenState extends ConsumerState<StudentCheckinHubScree
     return Scaffold(
       backgroundColor: AppTheme.backgroundColor,
       appBar: AppBar(
-        title: const Text('Bus check-in'),
+        title: Text(_isPickup ? 'Bus check-in' : 'Bus check-out'),
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
@@ -131,9 +136,22 @@ class _StudentCheckinHubScreenState extends ConsumerState<StudentCheckinHubScree
                   color: AppTheme.textSecondary,
                 ),
           ),
+          SizedBox(height: 20.h),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: true, label: Text('Pickup'), icon: Icon(Icons.login)),
+              ButtonSegment(value: false, label: Text('Drop-off'), icon: Icon(Icons.logout)),
+            ],
+            selected: {_isPickup},
+            onSelectionChanged: (Set<bool> s) {
+              setState(() => _isPickup = s.first);
+            },
+          ),
           SizedBox(height: 24.h),
           FilledButton.icon(
-            onPressed: () => context.push('/students/qr-scanner'),
+            onPressed: () => context.push(
+              '/students/qr-scanner?mode=${_isPickup ? 'pickup' : 'dropoff'}',
+            ),
             icon: const Icon(Icons.photo_camera_outlined),
             label: const Text('Open camera scanner'),
             style: FilledButton.styleFrom(
@@ -142,7 +160,9 @@ class _StudentCheckinHubScreenState extends ConsumerState<StudentCheckinHubScree
           ),
           SizedBox(height: 12.h),
           OutlinedButton.icon(
-            onPressed: () => context.push('/students/simple-qr-scanner'),
+            onPressed: () => context.push(
+              '/students/simple-qr-scanner?mode=${_isPickup ? 'pickup' : 'dropoff'}',
+            ),
             icon: const Icon(Icons.keyboard),
             label: const Text('Type or paste full QR string'),
           ),

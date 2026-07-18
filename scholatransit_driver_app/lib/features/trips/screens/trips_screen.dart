@@ -63,18 +63,17 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
             elevation: 0,
             backgroundColor: const Color(0xFF1E3A8A),
             automaticallyImplyLeading: false,
+            centerTitle: false,
+            title: Text(
+              'My schedule',
+              style: GoogleFonts.poppins(
+                fontSize: 18.sp,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
             flexibleSpace: FlexibleSpaceBar(
               collapseMode: CollapseMode.parallax,
-              centerTitle: false,
-              titlePadding: EdgeInsetsDirectional.only(start: 20.w, bottom: 16.h),
-              title: Text(
-                'My schedule',
-                style: GoogleFonts.poppins(
-                  fontSize: 18.sp,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
               background: Container(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -86,27 +85,15 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
                 child: SafeArea(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(20.w, 20.h, 20.w, 52.h),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        Text(
-                          'My schedule',
-                          style: GoogleFonts.poppins(
-                            fontSize: 24.sp,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Text(
+                        '${trips.length} assignment${trips.length == 1 ? '' : 's'}',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14.sp,
+                          color: Colors.white.withValues(alpha: 0.85),
                         ),
-                        SizedBox(height: 4.h),
-                        Text(
-                          '${trips.length} assignment${trips.length == 1 ? '' : 's'}',
-                          style: GoogleFonts.poppins(
-                            fontSize: 14.sp,
-                            color: Colors.white.withValues(alpha: 0.85),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

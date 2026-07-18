@@ -7,13 +7,21 @@ class TripStopStudent {
   final String? grade;
   final bool checked;
 
+  /// Which phase this stop is for this student: 'pickup' (boarding) or
+  /// 'dropoff' (alighting/checkout) — e.g. on a pickup trip, the school stop
+  /// is a 'dropoff' action even though the trip itself is a pickup trip.
+  final String action;
+
   const TripStopStudent({
     required this.id,
     required this.name,
     this.studentCode,
     this.grade,
     this.checked = false,
+    this.action = 'pickup',
   });
+
+  bool get isPickup => action != 'dropoff';
 
   factory TripStopStudent.fromJson(Map<String, dynamic> json) {
     return TripStopStudent(
@@ -22,6 +30,7 @@ class TripStopStudent {
       name: json['name'] ?? '',
       grade: json['grade']?.toString(),
       checked: json['checked'] == true,
+      action: json['action']?.toString() ?? 'pickup',
     );
   }
 }
@@ -77,6 +86,12 @@ class TripStop {
       status == TripStopStatus.departed || status == TripStopStatus.skipped;
 
   int get uncheckedStudentCount => students.where((s) => !s.checked).length;
+
+  /// Whether this stop's roster is a boarding (pickup) stop or a
+  /// checkout (dropoff) stop — a stop can only be one or the other for a
+  /// given trip direction (see TripStopStudent.action), so the first
+  /// student's action stands in for the whole stop.
+  bool get isPickupPhase => students.isEmpty || students.first.isPickup;
 
   String get formattedDistance {
     final d = distanceM;

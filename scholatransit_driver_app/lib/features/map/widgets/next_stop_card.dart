@@ -288,10 +288,18 @@ class NextStopCard extends ConsumerWidget {
                 if (next.students.isNotEmpty) ...[
                   Expanded(
                     child: _actionButton(
-                      label: toBoard > 0 ? 'Check in ($toBoard)' : 'Check-ins done',
-                      icon: Icons.qr_code_scanner,
+                      label: toBoard == 0
+                          ? (next.isPickupPhase ? 'Check-ins done' : 'Check-outs done')
+                          : (next.isPickupPhase
+                              ? 'Check in ($toBoard)'
+                              : 'Check out ($toBoard)'),
+                      icon: next.isPickupPhase
+                          ? Icons.qr_code_scanner
+                          : Icons.logout,
                       color: toBoard > 0 ? _amber : Colors.grey,
-                      onTap: () => context.go('/students/check-in'),
+                      onTap: () => context.go(
+                        '/students/check-in?mode=${next.isPickupPhase ? 'pickup' : 'dropoff'}',
+                      ),
                     ),
                   ),
                   SizedBox(width: 10.w),

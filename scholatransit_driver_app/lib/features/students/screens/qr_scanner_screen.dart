@@ -8,7 +8,12 @@ import '../../../core/providers/trip_provider.dart';
 import '../../../core/theme/app_theme.dart';
 
 class QRScannerScreen extends ConsumerStatefulWidget {
-  const QRScannerScreen({super.key});
+  const QRScannerScreen({super.key, this.initialIsPickup = true});
+
+  /// Starting mode — e.g. the map's Arrive button sends the driver here
+  /// pre-set to checkout at a dropoff stop instead of always defaulting to
+  /// check-in.
+  final bool initialIsPickup;
 
   @override
   ConsumerState<QRScannerScreen> createState() => _QRScannerScreenState();
@@ -16,7 +21,7 @@ class QRScannerScreen extends ConsumerStatefulWidget {
 
 class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
   MobileScannerController? controller;
-  bool _isCheckIn = true;
+  late bool _isCheckIn = widget.initialIsPickup;
   String? _lastScannedCode;
   bool _isScanning = false;
 
