@@ -1094,6 +1094,12 @@ class TripNotifier extends StateNotifier<TripState> {
       _syncLiveLocationTimer();
       return;
     }
+    // Reject fixes from the network/cell-tower fused provider (indoors,
+    // urban canyon) — 50m is deliberately lenient vs. the 10m display
+    // threshold, so we don't starve the map of updates in poor conditions.
+    if (pos.accuracy > 50.0) {
+      return;
+    }
     if (!_liveLocationThrottle.shouldPostPosition(pos)) {
       return;
     }

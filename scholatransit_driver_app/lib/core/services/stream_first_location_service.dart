@@ -98,7 +98,7 @@ class StreamFirstLocationService {
     }
 
     final settings = LocationSettings(
-      accuracy: LocationAccuracy.low, // Start with low for immediate response
+      accuracy: LocationAccuracy.high, // GPS-chip precision, not network/cell fused
       distanceFilter: AppConfig.locationStreamDistanceFilterMeters,
     );
 
@@ -300,7 +300,7 @@ class StreamFirstLocationService {
     await Future.delayed(Duration(milliseconds: 500));
 
     final settings = LocationSettings(
-      accuracy: LocationAccuracy.medium, // Upgraded from low
+      accuracy: LocationAccuracy.high, // Upgraded from low
       distanceFilter: AppConfig.locationStreamDistanceFilterMeters,
     );
 
