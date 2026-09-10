@@ -516,6 +516,7 @@ class ApiService {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.receiveTimeout:
       case DioExceptionType.sendTimeout:
+      case DioExceptionType.transformTimeout:
         return 'Connection timeout. The server may be starting up—please try again in a moment.';
       case DioExceptionType.badResponse:
         final statusCode = error.response?.statusCode;

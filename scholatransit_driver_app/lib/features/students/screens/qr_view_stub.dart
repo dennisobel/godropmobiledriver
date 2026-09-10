@@ -45,14 +45,11 @@ class Barcode {
 }
 
 class QRView extends StatelessWidget {
-  @override
-  final Key? key;
   final void Function(QRViewController) onQRViewCreated;
   final QrScannerOverlayShape? overlay;
 
   const QRView({
     super.key,
-    this.key,
     required this.onQRViewCreated,
     this.overlay,
   });

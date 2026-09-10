@@ -17,10 +17,22 @@ if (localPropertiesFile.exists()) {
 }
 val mapboxAccessToken = localProperties.getProperty("MAPBOX_ACCESS_TOKEN", "")
 
+// Release signing (gitignored — see android/key.properties, generated via
+// keytool for the Play Store upload key). Falls back to debug signing when
+// absent so `flutter run --release` still works without it.
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+val hasReleaseKeystore = keystorePropertiesFile.exists()
+if (hasReleaseKeystore) {
+    keystoreProperties.load(keystorePropertiesFile.inputStream())
+}
+
 android {
     namespace = "com.scholatransit.driver.scholatransit_driver_app"
     compileSdk = 36
-    ndkVersion = "27.0.12077973"
+    // Bumped from 27.0.12077973 — the `jni` plugin (pulled in transitively)
+    // requires 28.2.13676358. NDKs are backward compatible.
+    ndkVersion = "28.2.13676358"
 
     // Mapbox configuration
     buildFeatures {
@@ -62,6 +74,17 @@ android {
         manifestPlaceholders["android:largeHeap"] = "true"
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -70,9 +93,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
