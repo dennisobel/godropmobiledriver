@@ -293,12 +293,12 @@ class NextStopCard extends ConsumerWidget {
                           : (next.isPickupPhase
                               ? 'Check in ($toBoard)'
                               : 'Check out ($toBoard)'),
-                      icon: next.isPickupPhase
-                          ? Icons.qr_code_scanner
-                          : Icons.logout,
+                      icon: Icons.face,
                       color: toBoard > 0 ? _amber : Colors.grey,
-                      onTap: () => context.go(
-                        '/students/check-in?mode=${next.isPickupPhase ? 'pickup' : 'dropoff'}',
+                      // Face scanning first, with this stop's roster as the
+                      // manual fallback (QR/PIN stay reachable from there).
+                      onTap: () => context.push(
+                        '/stop-check-in?sequence=${next.sequence}',
                       ),
                     ),
                   ),

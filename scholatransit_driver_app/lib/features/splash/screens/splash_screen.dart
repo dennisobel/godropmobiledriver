@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/auth_provider.dart';
-import '../../../core/providers/parent_auth_provider.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -19,6 +18,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   late Animation<double> _fadeAnimation;
   late Animation<double> _scaleAnimation;
   bool _hasNavigated = false;
+  bool _splashTimeUp = false;
 
   @override
   void initState() {
@@ -54,6 +54,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     // Wait for authentication status to be determined, then navigate appropriately
     Future.delayed(const Duration(seconds: 2), () {
       if (mounted) {
+        _splashTimeUp = true;
         _checkAuthenticationAndNavigate();
       }
     });
@@ -62,20 +63,23 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   void _checkAuthenticationAndNavigate() {
     if (_hasNavigated || !mounted) return;
     final authState = ref.read(authProvider);
-    final parentAuthState = ref.read(parentAuthProvider);
+
+    // A stored session is still being verified and there was no cached profile
+    // to show meanwhile. Sending the driver to login now would be a guess, and a
+    // wrong one for anyone who is in fact still signed in; the listener in
+    // build() calls back here once the check settles.
+    if (authState.isRestoring) {
+      print('🚀 DEBUG: Session check in progress, holding on splash');
+      return;
+    }
 
     print('🚀 DEBUG: Checking authentication status...');
     print('🚀 DEBUG: Driver authenticated: ${authState.isAuthenticated}');
-    print('🚀 DEBUG: Parent authenticated: ${parentAuthState.isAuthenticated}');
 
     _hasNavigated = true;
     if (authState.isAuthenticated && authState.driver != null) {
       print('🚀 DEBUG: Driver authenticated, navigating to dashboard');
       context.go('/dashboard');
-    } else if (parentAuthState.isAuthenticated &&
-        parentAuthState.parent != null) {
-      print('🚀 DEBUG: Parent authenticated, navigating to parent dashboard');
-      context.go('/parent/dashboard');
     } else {
       print('🚀 DEBUG: Not authenticated, navigating to login');
       context.go('/login');
@@ -97,13 +101,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       if (next.isAuthenticated && next.driver != null && mounted) {
         print('🚀 DEBUG: Driver auth detected, navigating to dashboard');
         context.go('/dashboard');
-      }
-    });
-
-    ref.listen<ParentAuthState>(parentAuthProvider, (previous, next) {
-      if (next.isAuthenticated && next.parent != null && mounted) {
-        print('🚀 DEBUG: Parent auth detected, navigating to parent dashboard');
-        context.go('/parent/dashboard');
+      } else if (_splashTimeUp && !next.isRestoring && mounted) {
+        // The timer already fired and was deferred while the session check ran.
+        _checkAuthenticationAndNavigate();
       }
     });
 

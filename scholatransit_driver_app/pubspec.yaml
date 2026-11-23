@@ -2,7 +2,7 @@ name: go_drop
 description: "Go Drop - A comprehensive mobile application for school bus drivers to manage trips, track students, and handle transportation operations."
 publish_to: 'none'
 
-version: 1.0.1+2
+version: 1.0.3+10
 
 environment:
   sdk: ^3.8.1
@@ -14,16 +14,14 @@ dependencies:
   # UI and Navigation
   cupertino_icons: ^1.0.8
   go_router: ^14.2.7
-  flutter_svg: ^2.0.10+1
 
   # State Management
-  provider: ^6.1.2
-  riverpod: ^2.5.1
   flutter_riverpod: ^2.5.1
 
   # HTTP and API
   http: ^1.2.2
   dio: ^5.4.3+1
+  web_socket_channel: ^3.0.1
 
   # Location and Maps
   geolocator: ^12.0.0
@@ -43,12 +41,9 @@ dependencies:
   flutter_local_notifications: ^17.2.2
   firebase_messaging: ^15.1.3
   firebase_core: ^3.15.2
-  cloud_firestore: ^5.5.0
   timezone: ^0.9.4
-  onesignal_flutter: ^5.0.0
 
   # Utilities
-  intl: ^0.19.0
   uuid: ^4.4.0
   permission_handler: ^11.3.1
   connectivity_plus: ^6.0.5
@@ -62,15 +57,17 @@ dependencies:
   # UI Components
   flutter_screenutil: ^5.9.3
   cached_network_image: ^3.3.1
-  shimmer: ^3.0.0
   google_fonts: ^6.2.1
 
   # Charts and Analytics
-  fl_chart: ^0.69.0
 
   # QR Code
-  qr_flutter: ^4.1.0
   mobile_scanner: ^6.0.1
+  camera: ^0.12.2
+  google_mlkit_face_detection: ^0.15.1
+  image: ^4.12.0
+  wakelock_plus: ^1.5.2
+  share_plus: ^12.0.2
 
 dev_dependencies:
   flutter_test:
@@ -110,6 +107,9 @@ flutter:
   # Assets
   assets:
     - assets/images/
+    # Poppins, bundled so text draws in the right font straight away (and offline) instead of
+    # being downloaded the first time each weight is used. Licence: OFL-Poppins.txt.
+    - assets/google_fonts/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

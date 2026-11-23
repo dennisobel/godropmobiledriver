@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/services/contact_actions.dart';
 
 class NotificationDetailsScreen extends StatelessWidget {
   final Map<String, dynamic> notification;
@@ -44,7 +45,7 @@ class NotificationDetailsScreen extends StatelessWidget {
           IconButton(
             icon: Icon(Icons.share, color: Colors.grey[600], size: 24.w),
             onPressed: () {
-              _shareNotification();
+              _shareNotification(context);
             },
           ),
         ],
@@ -416,8 +417,17 @@ class NotificationDetailsScreen extends StatelessWidget {
     }
   }
 
-  void _shareNotification() {
-    // TODO: Implement sharing functionality
-    // This could share the notification content via system share sheet
+  void _shareNotification(BuildContext context) {
+    final title = (notification['title'] ?? 'GoDrop notification').toString();
+    final body = (notification['body'] ?? '').toString();
+    final sender = notification['sender_name']?.toString();
+    final time = DateTime.tryParse('${notification['timestamp']}');
+    final text = [
+      title,
+      if (body.isNotEmpty) body,
+      if (sender != null && sender.isNotEmpty) 'From: $sender',
+      if (time != null) _formatTimestamp(time),
+    ].join('\n');
+    ContactActions.share(context, text, subject: title);
   }
 }

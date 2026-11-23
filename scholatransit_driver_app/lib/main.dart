@@ -4,8 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:permission_handler/permission_handler.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'core/theme/app_theme.dart';
@@ -15,99 +13,31 @@ import 'core/providers/auth_provider.dart';
 import 'core/providers/trip_provider.dart';
 import 'core/services/storage_service.dart';
 import 'core/services/api_service.dart';
-import 'core/services/location_health_monitor.dart';
-import 'core/services/simple_communication_log_service.dart';
-import 'core/services/background_message_service.dart';
-import 'core/services/notification_service.dart';
-import 'core/services/push_notification_service.dart';
+import 'core/services/app_startup.dart';
 import 'core/services/firebase_notification_service.dart';
 import 'core/services/navigation_service.dart';
-import 'core/services/truck_h3_service.dart';
 import 'core/services/vehicle_movement_simulator.dart';
 import 'core/services/background_location_service.dart';
 import 'core/services/location_service_resolver.dart';
 import 'core/widgets/system_back_button_handler.dart';
 
 void main() async {
+  final sinceMain = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
 
-  // CRITICAL: Register background handler FIRST (before Firebase init)
+  // Registered before Firebase starts; it only runs when a message arrives in the background.
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
-  // Initialize Hive for local storage
+  // Only what the first screen needs: storage (the session is restored from it) and the HTTP
+  // client. Firebase, FCM (with its push-token request), a second push SDK, background-location
+  // setup and the permission dialogs used to run here, so a slow network or an open dialog meant
+  // a blank screen; they now start after the first frame (see AppStartup).
   await Hive.initFlutter();
-
-  // Initialize Firebase
-  await Firebase.initializeApp();
-
-  // Initialize services
-  await _initializeServices();
-
-  // Initialize H3 geospatial indexing when enabled (additive - no impact if disabled)
-  if (AppConfig.enableH3Tracking) {
-    await TruckH3Service.initialize();
-  }
-
-  // Request permissions
-  await _requestPermissions();
-
-  runApp(const ProviderScope(child: GoDropApp()));
-}
-
-Future<void> _initializeServices() async {
-  // Initialize persistent storage (SharedPreferences + Hive box)
   await StorageService.init();
-
-  // Initialize API client (Dio, interceptors)
   await ApiService.init();
 
-  // Initialize communication log service
-  await SimpleCommunicationLogService.init();
-
-  // Initialize location health monitoring
-  LocationHealthMonitor.startMonitoring();
-
-  // Initialize notification service (local notifications)
-  await NotificationService.init();
-
-  // Initialize Firebase Cloud Messaging
-  try {
-    await FirebaseNotificationService.init();
-    print('✅ Firebase Cloud Messaging initialized');
-  } catch (e) {
-    print('⚠️ Failed to initialize Firebase Cloud Messaging: $e');
-    // Continue without FCM - other notification systems will still work
-  }
-
-  // Initialize push notification service (OneSignal) - optional, can coexist with FCM
-  // Replace 'YOUR_ONESIGNAL_APP_ID' with your actual OneSignal App ID
-  try {
-    await PushNotificationService.init(
-      oneSignalAppId: AppConfig.oneSignalAppId,
-    );
-  } catch (e) {
-    print('⚠️ Failed to initialize OneSignal push notifications: $e');
-    // Continue without OneSignal - Firebase and local notifications will still work
-  }
-
-  // Start background message checking service
-  // This will check for new messages even when app is in background
-  BackgroundMessageService.startBackgroundChecking();
-
-  // Prepare background location capabilities (best effort).
-  await BackgroundLocationService.initialize();
-}
-
-Future<void> _requestPermissions() async {
-  // Request location permission
-  await Permission.locationWhenInUse.request();
-  await Permission.locationAlways.request();
-
-  // Request notification permission
-  await Permission.notification.request();
-
-  // Request camera permission (for QR scanning)
-  await Permission.camera.request();
+  runApp(const ProviderScope(child: GoDropApp()));
+  AppStartup.begin(sinceMain);
 }
 
 class GoDropApp extends ConsumerStatefulWidget {
@@ -127,6 +57,12 @@ class _GoDropAppState extends ConsumerState<GoDropApp>
     WidgetsBinding.instance.addObserver(this);
     _startStatusCheckIfAuthenticated();
     _registerSuspensionCallback();
+    // A restored session is already signed in, so the sign-in listener won't fire for it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ref.read(authProvider).isAuthenticated) {
+        unawaited(AppStartup.askForLocation());
+      }
+    });
     if (AppConfig.useSimulatedVehicleMotion) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -139,6 +75,12 @@ class _GoDropAppState extends ConsumerState<GoDropApp>
     ApiService.setSuspensionCallback((message) {
       if (!mounted) return;
       ref.read(authProvider.notifier).logout(suspensionError: message);
+    });
+    // The server refusing the refresh token is the one other way a session ends
+    // on its own (revoked or expired). Network trouble never gets here.
+    ApiService.setSessionRejectedCallback(() {
+      if (!mounted) return;
+      ref.read(authProvider.notifier).onSessionRejected();
     });
   }
 
@@ -220,6 +162,10 @@ class _GoDropAppState extends ConsumerState<GoDropApp>
       } else if (next.isAuthenticated &&
           next.driver != null &&
           previous?.isAuthenticated != true) {
+        unawaited(AppStartup.askForLocation());
+        // The token is also registered when FCM starts, but that is usually before sign-in,
+        // when the server refuses it. Register again now that the driver is signed in.
+        unawaited(FirebaseNotificationService.registerCurrentToken());
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           if (AppConfig.seedTestActiveTrip) {

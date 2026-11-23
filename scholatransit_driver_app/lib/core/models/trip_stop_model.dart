@@ -12,6 +12,10 @@ class TripStopStudent {
   /// is a 'dropoff' action even though the trip itself is a pickup trip.
   final String action;
 
+  /// Enrolled for face check-in: the scanner can recognise them, and the
+  /// roster can show their reference photo.
+  final bool faceEnrolled;
+
   const TripStopStudent({
     required this.id,
     required this.name,
@@ -19,6 +23,7 @@ class TripStopStudent {
     this.grade,
     this.checked = false,
     this.action = 'pickup',
+    this.faceEnrolled = false,
   });
 
   bool get isPickup => action != 'dropoff';
@@ -31,6 +36,7 @@ class TripStopStudent {
       grade: json['grade']?.toString(),
       checked: json['checked'] == true,
       action: json['action']?.toString() ?? 'pickup',
+      faceEnrolled: json['face_enrolled'] == true,
     );
   }
 }

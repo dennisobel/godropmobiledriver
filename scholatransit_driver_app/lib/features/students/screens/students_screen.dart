@@ -182,12 +182,14 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
               // Clears MainShell's floating pill nav + center FAB, offset a
               // little further up so the icon-only button doesn't crowd it.
               padding: EdgeInsets.only(bottom: AppTheme.bottomNavClearance + 16.h),
+              // The trip's current stop: face scanning, with that stop's
+              // remaining students as the manual list.
               child: FloatingActionButton(
-                onPressed: () => context.go('/students/check-in'),
+                onPressed: () => context.push('/stop-check-in'),
                 heroTag: 'check-in-hub',
                 backgroundColor: AppTheme.primaryColor,
-                tooltip: 'Bus check-in',
-                child: const Icon(Icons.fact_check_outlined),
+                tooltip: 'Check in at this stop',
+                child: const Icon(Icons.face),
               ),
             )
           : null,

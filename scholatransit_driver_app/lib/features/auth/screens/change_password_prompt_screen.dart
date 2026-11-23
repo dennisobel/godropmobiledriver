@@ -5,10 +5,13 @@ import 'package:go_router/go_router.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
 
-/// Shown after login when driver should be prompted to change password.
+/// Shown after login when driver should be prompted to change password, and
+/// from Settings › Change Password ([fromSettings]) for a voluntary change.
 /// Uses the forgot/reset password API to send a reset link to the driver's email.
 class ChangePasswordPromptScreen extends ConsumerStatefulWidget {
-  const ChangePasswordPromptScreen({super.key});
+  final bool fromSettings;
+
+  const ChangePasswordPromptScreen({super.key, this.fromSettings = false});
 
   @override
   ConsumerState<ChangePasswordPromptScreen> createState() =>
@@ -68,6 +71,12 @@ class _ChangePasswordPromptScreenState
         backgroundColor: Colors.transparent,
         elevation: 0,
         automaticallyImplyLeading: false,
+        leading: widget.fromSettings
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back, color: Colors.black),
+                onPressed: _leave,
+              )
+            : null,
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -112,7 +121,9 @@ class _ChangePasswordPromptScreenState
               Text(
                 _resetSent
                     ? 'We\'ve sent password reset instructions to your email. Check your inbox and follow the link to set a new password.'
-                    : 'For security, set a new password. Use your current (temporary) password below, then choose a new one.',
+                    : widget.fromSettings
+                        ? 'Enter your current password, then choose a new one.'
+                        : 'For security, set a new password. Use your current (temporary) password below, then choose a new one.',
                 style: TextStyle(
                   fontSize: 14.sp,
                   color: Colors.black87,
@@ -128,7 +139,7 @@ class _ChangePasswordPromptScreenState
                   width: double.infinity,
                   height: 50.h,
                   child: ElevatedButton(
-                    onPressed: () => context.go('/dashboard'),
+                    onPressed: _leave,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primaryColor,
                       foregroundColor: Colors.white,
@@ -158,7 +169,9 @@ class _ChangePasswordPromptScreenState
                         obscureText: _obscureCurrent,
                         decoration: InputDecoration(
                           labelText: 'Current password',
-                          hintText: 'Enter your current (temporary) password',
+                          hintText: widget.fromSettings
+                              ? 'Enter your current password'
+                              : 'Enter your current (temporary) password',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8.r),
                           ),
@@ -324,12 +337,22 @@ class _ChangePasswordPromptScreenState
     if (!mounted) return;
     if (success) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Password changed. Welcome!'),
+        SnackBar(
+          content: Text(widget.fromSettings ? 'Password changed' : 'Password changed. Welcome!'),
           backgroundColor: Colors.green,
         ),
       );
+      _leave();
+    }
+  }
+
+  void _leave() {
+    if (!widget.fromSettings) {
       context.go('/dashboard');
+    } else if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/settings');
     }
   }
 

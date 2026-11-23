@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/services/contact_actions.dart';
 import '../../../core/theme/app_theme.dart';
 
 class EmergencyAlertDetailsScreen extends StatelessWidget {
@@ -18,7 +19,6 @@ class EmergencyAlertDetailsScreen extends StatelessWidget {
     );
     final status = alert['status'] ?? '';
     final severity = alert['severity'] ?? '';
-    final address = alert['address'];
     final affectedStudentsCount = alert['affected_students_count'];
 
     return Scaffold(
@@ -49,7 +49,7 @@ class EmergencyAlertDetailsScreen extends StatelessWidget {
           IconButton(
             icon: Icon(Icons.share, color: Colors.grey[600], size: 24.w),
             onPressed: () {
-              _shareAlertDetails();
+              _shareAlertDetails(context);
             },
           ),
         ],
@@ -506,8 +506,33 @@ class EmergencyAlertDetailsScreen extends StatelessWidget {
     }
   }
 
-  void _shareAlertDetails() {
-    // TODO: Implement sharing functionality
-    // This could share the alert details via system share sheet
+  void _shareAlertDetails(BuildContext context) {
+    String? label(dynamic value, List<String> keys) {
+      if (value is Map) {
+        for (final key in keys) {
+          if (value[key] != null) return value[key].toString();
+        }
+        return null;
+      }
+      return value?.toString();
+    }
+
+    final title = (alert['title'] ?? 'Emergency alert').toString();
+    final type = (alert['emergency_type_display'] ?? alert['emergency_type'])?.toString();
+    final reportedAt = DateTime.tryParse('${alert['reported_at']}');
+    final vehicle = label(alert['vehicle'], ['license_plate', 'vehicle_number', 'name']);
+    final route = label(alert['route'], ['name', 'route_name']);
+    final text = [
+      'GoDrop emergency: $title',
+      if (type != null) 'Type: $type',
+      if (alert['severity'] != null) 'Severity: ${alert['severity']}',
+      if (alert['status'] != null) 'Status: ${alert['status']}',
+      if (vehicle != null) 'Bus: $vehicle',
+      if (route != null) 'Route: $route',
+      if (alert['address'] != null) 'Where: ${alert['address']}',
+      if (alert['description'] != null) '${alert['description']}',
+      if (reportedAt != null) 'Reported ${_formatTimestamp(reportedAt)}',
+    ].join('\n');
+    ContactActions.share(context, text, subject: 'GoDrop emergency: $title');
   }
 }

@@ -5,7 +5,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Visibility;
 import 'package:google_fonts/google_fonts.dart';
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:geocoding/geocoding.dart' as geocoding;
@@ -37,7 +36,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   MapboxMap? _mapboxMap;
   Point? _currentLocation;
   PointAnnotationManager? _pointAnnotationManager;
-  PointAnnotation? _currentLocationAnnotation;
   PointAnnotation? _vehiclePinAnnotation;
   PointAnnotation? _vehiclePinShadowAnnotation;
   PointAnnotation? _startLocationAnnotation;
@@ -110,7 +108,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   DateTime? _lastGpsUpdateAt;
   DateTime? _lastCameraUpdateAt;
   DateTime? _lastMotionTickAt;
-  Uint8List? _vehicleMarkerImageBytes;
   Uint8List? _cachedPinImageBytes;
   Uint8List? _cachedPinShadowBytes;
   bool _mapStyleReady = false;
@@ -120,8 +117,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   String _lastMotionSource = 'raw';
   double _deadReckoningDistanceMeters = 0.0;
   Timer? _stationaryPulseTimer;
-  final double _pulseRadius = 10.0;
-  final bool _pulseGrowing = true;
   static const String _vehicleSourceId = 'vehicle-puck-source';
   static const String _vehicleLayerId = 'vehicle-puck-layer';
   static const String _vehicleShadowLayerId = 'vehicle-puck-shadow-layer';
@@ -164,7 +159,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _locationSubscription?.close();
     _vehicleMotionTimer?.cancel();
     _stationaryPulseTimer?.cancel();
-    _vehicleMarkerImageBytes = null;
     _cachedPinImageBytes = null;
     _cachedPinShadowBytes = null;
     unawaited(_removeVehiclePinAnnotations());
@@ -1634,24 +1628,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  /// Get location name from coordinates (simplified version)
-  String _getLocationName(
-    double? latitude,
-    double? longitude,
-    String? locationName,
-  ) {
-    if (locationName != null && locationName.isNotEmpty) {
-      return locationName;
-    }
-
-    if (latitude != null && longitude != null) {
-      // Return a simplified coordinate format for display
-      return '${latitude.toStringAsFixed(4)}, ${longitude.toStringAsFixed(4)}';
-    }
-
-    return 'Unknown Location';
-  }
-
   Future<String?> _reverseGeocode(double lat, double lng) async {
     final key = '${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
     if (_geocodeCache.containsKey(key)) return _geocodeCache[key];
@@ -1946,12 +1922,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     await _updateVehiclePuckSource(point, bearing);
   }
 
-  Future<void> _ensureVehiclePuckImages() async {
-    // Style-layer images are no longer used; pin is a PointAnnotation.
-    await _vehiclePinImageBytes();
-    await _vehiclePinShadowBytes();
-  }
-
   Color _vehiclePinColor() => _colorFromHex(AppConfig.vehicleLocationPinColor);
 
   Color _colorFromHex(String hex) {
@@ -2096,18 +2066,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     return png!.buffer.asUint8List();
   }
 
-  Future<MbxImage> _decodePngToMbxImage(Uint8List pngBytes) async {
-    final codec = await ui.instantiateImageCodec(pngBytes);
-    final frame = await codec.getNextFrame();
-    final image = frame.image;
-    final raw = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    return MbxImage(
-      width: image.width,
-      height: image.height,
-      data: raw!.buffer.asUint8List(),
-    );
-  }
-
   Future<void> _updateVehiclePuckSource(Point point, double bearing) async {
     if (_mapboxMap == null || _pointAnnotationManager == null) return;
     final generation = ++_puckUpdateGeneration;
@@ -2133,34 +2091,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         print('❌ Error updating vehicle pin annotation: $e');
       }
     }
-  }
-
-  String _vehicleFeatureCollectionJson(Point point, double bearing, double iconSize) {
-    final feature = {
-      'type': 'FeatureCollection',
-      'features': [
-        {
-          'type': 'Feature',
-          'properties': {
-            'bearing': bearing,
-            'iconSize': iconSize,
-          },
-          'geometry': {
-            'type': 'Point',
-            'coordinates': [
-              point.coordinates.lng.toDouble(),
-              point.coordinates.lat.toDouble(),
-            ],
-          },
-        },
-      ],
-    };
-    return jsonEncode(feature);
-  }
-
-  double _computeIconSizeForZoom(double zoom) {
-    final normalized = ((zoom - 11.0) / 11.0).clamp(0.0, 1.0);
-    return 0.85 + (normalized * 0.55);
   }
 
   Duration _computeAdaptiveDuration(

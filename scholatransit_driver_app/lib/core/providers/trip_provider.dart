@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/trip_model.dart';
 import '../models/test_trip_factory.dart';
 import '../models/student_model.dart';
-import '../models/parent_model.dart';
 import '../models/navigation_leg_model.dart';
 import '../services/api_service.dart';
 import '../services/storage_service.dart';
@@ -1878,22 +1877,6 @@ class TripNotifier extends StateNotifier<TripState> {
     }
   }
 
-  /// Convert StudentStatus to ChildStatus for parent notifications
-  ChildStatus _convertToChildStatus(StudentStatus status) {
-    switch (status) {
-      case StudentStatus.waiting:
-        return ChildStatus.waiting;
-      case StudentStatus.onBus:
-        return ChildStatus.onBus;
-      case StudentStatus.pickedUp:
-        return ChildStatus.pickedUp;
-      case StudentStatus.droppedOff:
-        return ChildStatus.droppedOff;
-      case StudentStatus.absent:
-        return ChildStatus.absent;
-    }
-  }
-
   /// Get display message for status
   String _getStatusDisplayMessage(StudentStatus status) {
     switch (status) {
@@ -2196,55 +2179,6 @@ class TripNotifier extends StateNotifier<TripState> {
 
   Future<void> refreshTrips() async {
     await loadTrips();
-  }
-
-  void _startPeriodicRefresh() {
-    // Refresh trips every 60 seconds - background only, no loading state
-    _refreshTimer = Timer.periodic(const Duration(seconds: 60), (timer) {
-      if (state.trips.isNotEmpty) {
-        _refreshTripsSilently();
-      }
-    });
-  }
-
-  Future<void> _refreshTripsSilently() async {
-    try {
-      final response = await ApiService.get<Map<String, dynamic>>(
-        AppConfig.driverTripsEndpoint,
-      );
-
-      if (response.success && response.data != null) {
-        final data = response.data!;
-        final tripsList =
-            (data['trips'] as List?)
-                ?.map((trip) => Trip.fromJson(trip))
-                .toList() ??
-            [];
-
-        // Apply client-side filtering as defense-in-depth
-        final filteredTrips = _filterTripsByDriverId(tripsList);
-
-        // Only update if trips have changed
-        if (filteredTrips.length != state.trips.length ||
-            _hasTripStatusChanged(filteredTrips)) {
-          state = state.copyWith(trips: filteredTrips, error: null);
-        }
-      }
-    } catch (e) {
-      // Silent refresh - don't update error state
-      print('Silent refresh failed: $e');
-    }
-  }
-
-  bool _hasTripStatusChanged(List<Trip> newTrips) {
-    if (state.trips.length != newTrips.length) return true;
-
-    final byId = {for (final t in newTrips) t.id: t};
-    for (final t in state.trips) {
-      final updated = byId[t.id];
-      if (updated == null || updated.status != t.status) return true;
-    }
-    return false;
   }
 
   /// Calculate ETA for a trip

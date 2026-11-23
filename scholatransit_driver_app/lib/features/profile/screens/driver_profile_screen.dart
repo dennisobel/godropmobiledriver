@@ -31,11 +31,6 @@ class _DriverProfileScreenState extends ConsumerState<DriverProfileScreen> {
     });
   }
 
-  static String _formatLabel(String key) {
-    final words = key.replaceAll('_', ' ').split(' ');
-    return words.map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}').join(' ');
-  }
-
   /// Get value from raw API response, trying multiple key variants.
   /// Checks top-level and nested profile_data, driver_info (same flatten as Additional Details).
   static String? _fromRaw(Map<String, dynamic>? raw, List<String> keys) {
@@ -257,6 +252,14 @@ class _DriverProfileScreenState extends ConsumerState<DriverProfileScreen> {
 
             // Action Buttons
             _buildActionButton(
+              icon: Icons.settings_outlined,
+              title: 'Settings',
+              onTap: () => context.push('/settings'),
+            ),
+
+            SizedBox(height: 12.h),
+
+            _buildActionButton(
               icon: Icons.logout,
               title: 'Sign Out',
               onTap: () => _showLogoutDialog(),
@@ -374,62 +377,6 @@ class _DriverProfileScreenState extends ConsumerState<DriverProfileScreen> {
           ),
         ),
       ),
-    );
-  }
-
-  /// Additional fields from API response not in standard sections
-  /// Excluded (commented out from display): username, status, user_type, user_type_display,
-  /// status_display, school, school_id, last_login_ip, must_change_password, is_verified
-  static const _displayedKeys = {
-    'first_name', 'firstname', 'last_name', 'lastname', 'email', 'phone', 'phone_number', 'mobile',
-    'username', 'address', 'residential_address',     'license_number', 'license_no', 'license',
-    'driving_license', 'driver_license',
-    'license_expiry', 'license_expiry_date', 'license_expiration', 'license_expiration_date', 'driving_license_expiry',
-    'date_of_birth', 'dob', 'birth_date', 'birthday',
-    'hire_date', 'hireDate', 'date_hired', 'employment_date',     'emergency_contact_name', 'emergency_contact',
-    'emergency_contact_phone', 'emergency_phone',
-    'emergency_contact_relationship', 'emergency_contact_relationship_type', 'emergency_contact_relation', 'emergency_relationship',
-    'id', 'user_id', 'driver_id', 'status', 'profile_image',
-    'avatar', 'profile_picture', 'created_at', 'updated_at', 'user_type', 'userType',
-    'user_type_display', 'userTypeDisplay', 'status_display', 'statusDisplay',
-    'is_active', 'school', 'school_id', 'school_name', 'last_login_ip', 'lastlogin_ip', 'last_login',
-    'must_change_password', 'mustChangePassword', 'is_first_login', 'force_password_change',
-    'is_verified', 'isVerified',
-  };
-
-  Widget _buildAdditionalDetailsSection(Map<String, dynamic> raw) {
-    // Flatten profile_data and driver_info into raw for display
-    final flat = Map<String, dynamic>.from(raw);
-    final pd = raw['profile_data'] as Map<String, dynamic>?;
-    if (pd != null) {
-      flat.addAll(pd);
-      final di = pd['driver_info'] ?? pd['driver'];
-      if (di is Map<String, dynamic>) flat.addAll(di);
-    }
-    final di = raw['driver_info'] as Map<String, dynamic>?;
-    if (di != null) flat.addAll(di);
-
-    final extra = <MapEntry<String, String>>[];
-    for (final e in flat.entries) {
-      final k = e.key.toString();
-      if (_displayedKeys.contains(k)) continue;
-      final v = e.value;
-      if (v == null) continue;
-      if (v is Map || v is List) continue; // skip nested
-      final s = v.toString().trim();
-      if (s.isEmpty) continue;
-      extra.add(MapEntry(k, s));
-    }
-    if (extra.isEmpty) return const SizedBox.shrink();
-
-    extra.sort((a, b) => a.key.compareTo(b.key));
-
-    return _buildInfoSection(
-      title: 'Additional Details',
-      children: extra.map((e) => _buildInfoField(
-        label: _formatLabel(e.key),
-        value: e.value,
-      )).toList(),
     );
   }
 

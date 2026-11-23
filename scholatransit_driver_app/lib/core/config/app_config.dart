@@ -5,13 +5,17 @@ class AppConfig {
   //   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8001/  (Android emulator)
   //   flutter run --dart-define=API_BASE_URL=http://localhost:8001/  (web/desktop only)
   // Must end with a trailing slash (apiBaseUrl concatenates directly).
-  // Default targets the production VPS — a build that omits the define (e.g.
+  // Default targets production over HTTPS on the standard port (Traefik +
+  // Let's Encrypt behind Cloudflare) — a build that omits the define (e.g.
   // a manual release build, or the "PRODUCTION backend" launch config in
   // .vscode/launch.json) must still work, not silently hit localhost on the
   // device itself. Always pass the define explicitly when testing locally.
+  // This replaces the old plain-HTTP `148.230.122.207:8001`, which sent
+  // credentials/OTPs/GPS in clear text and is the kind of non-standard port
+  // that school and carrier networks silently drop.
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://148.230.122.207:8001/',
+    defaultValue: 'https://api.godrop.co.ke/',
   );
 
   static const String apiVersion = '/api/v1';
@@ -126,6 +130,8 @@ class AppConfig {
   static const String emergencyAlertsEndpoint = '/emergency/alerts/';
   static const String createEmergencyAlertEndpoint = '/emergency/alerts/';
   static const String emergencyUpdatesEndpoint = '/emergency/alerts/';
+  /// School's own emergency contacts plus platform-wide ones (school-scoped server side).
+  static const String emergencyContactsEndpoint = '/emergency/contact-infos/';
 
   // Communication Endpoints
   static const String conversationsEndpoint = '/communication/chats/';
@@ -214,9 +220,6 @@ class AppConfig {
   static const String notificationChannelDescription =
       'Notifications for drivers about trips, students, and emergencies';
 
-  // OneSignal Configuration
-  // Get your OneSignal App ID from: https://app.onesignal.com -> Settings -> Keys & IDs
-  static const String oneSignalAppId = 'YOUR_ONESIGNAL_APP_ID'; // Replace with your OneSignal App ID
 
   // Storage Keys
   static const String authTokenKey = 'auth_token';

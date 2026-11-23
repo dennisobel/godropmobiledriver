@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../core/utils/avatar_color_utils.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -75,13 +77,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
           });
         }
       },
-      onUnreadCountUpdated: (unreadCount) {
-        // Silently refresh chat list in background without showing loading
-        // Only update if initial load has completed
-        if (mounted && _hasInitialLoadCompleted) {
-          _loadChatsSilently();
-        }
-      },
+      // Unread counts arrive with the chat list itself, so no second fetch here.
+      onUnreadCountUpdated: (unreadCount) {},
     );
   }
 
@@ -132,16 +129,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
             )
             .toList();
 
-        // Sort chats: pinned first, then by last message time
-        chatsList.sort((a, b) {
-          if (a.isPinned && !b.isPinned) return -1;
-          if (!a.isPinned && b.isPinned) return 1;
-          // TODO: Sort by last_message_time if available
-          return b.id.compareTo(a.id); // Fallback: newest first
-        });
-
         setState(() {
-          _chats = chatsList;
+          _chats = _pinnedFirst(chatsList);
           _isLoading = false;
           _hasInitialLoadCompleted = true;
         });
@@ -159,6 +148,37 @@ class _ChatListScreenState extends State<ChatListScreen> {
         _hasInitialLoadCompleted = true;
       });
     }
+  }
+
+  /// Pinned chats first; otherwise the server's order, which is most recent activity first.
+  List<Conversation> _pinnedFirst(List<Conversation> chats) => [
+        ...chats.where((c) => c.isPinned),
+        ...chats.where((c) => !c.isPinned),
+      ];
+
+  bool _openingSchoolChat = false;
+
+  /// "Message school": opens (or resumes) the chat with the school office.
+  Future<void> _messageSchool() async {
+    if (_openingSchoolChat) return;
+    setState(() => _openingSchoolChat = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final response = await CommunicationService.createSchoolChat();
+    if (!mounted) return;
+    setState(() => _openingSchoolChat = false);
+    if (!response.success || response.data == null) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(response.error ?? 'Could not open a chat with the school')),
+      );
+      return;
+    }
+    final conversation = Conversation.fromJson(response.data!);
+    unawaited(_loadChatsSilently());
+    await context.push(
+      '/conversations/chat/${conversation.id}',
+      extra: {'conversation': conversation},
+    );
+    if (mounted) unawaited(_loadChatsSilently());
   }
 
   /// Load chats silently in background without showing loading indicator
@@ -194,17 +214,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
             )
             .toList();
 
-        // Sort chats: pinned first, then by last message time
-        chatsList.sort((a, b) {
-          if (a.isPinned && !b.isPinned) return -1;
-          if (!a.isPinned && b.isPinned) return 1;
-          return b.id.compareTo(a.id); // Fallback: newest first
-        });
-
         // Update silently without modifying loading or error states
         if (mounted) {
           setState(() {
-            _chats = chatsList;
+            _chats = _pinnedFirst(chatsList);
             // Don't modify _isLoading or _error - keep existing state
           });
         }
@@ -354,49 +367,23 @@ class _ChatListScreenState extends State<ChatListScreen> {
             ),
           ),
 
-          // Action Icons
-          // Row(
-          //   children: [
-          //     // Camera Icon
-          //     _buildIconButton(
-          //       icon: Icons.camera_alt_outlined,
-          //       onTap: () {
-          //         // TODO: Implement camera functionality
-          //       },
-          //     ),
-          //     SizedBox(width: 12.w),
-          //     // Pencil/Edit Icon
-          //     _buildIconButton(
-          //       icon: Icons.edit_outlined,
-          //       onTap: () {
-          //         // TODO: Implement edit functionality
-          //       },
-          //     ),
-          //   ],
-          // ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildIconButton({
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20.r),
-        child: Container(
-          width: 40.w,
-          height: 40.w,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
+          // Message the school office
+          TextButton.icon(
+            onPressed: _openingSchoolChat ? null : _messageSchool,
+            icon: _openingSchoolChat
+                ? SizedBox(
+                    width: 16.w,
+                    height: 16.w,
+                    child: const CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(Icons.school_outlined, size: 20.sp),
+            label: Text(
+              'Message school',
+              style: GoogleFonts.poppins(fontSize: 13.sp, fontWeight: FontWeight.w600),
+            ),
+            style: TextButton.styleFrom(foregroundColor: _lightBlueColor),
           ),
-          child: Icon(icon, color: _lightBlueColor, size: 22.sp),
-        ),
+        ],
       ),
     );
   }

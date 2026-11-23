@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../config/app_config.dart';
 import '../services/api_service.dart';
+import 'app_startup.dart';
+import 'chat_navigation.dart';
 import 'navigation_service.dart';
+import 'realtime_update_service.dart';
 
 /// Top-level background message handler
 /// Must be a top-level function (not a class method)
@@ -163,6 +167,14 @@ class FirebaseNotificationService {
     }
   }
 
+  /// Register this phone's push token with the backend, once the driver is signed in. FCM also
+  /// registers it when it starts, but that is usually before sign-in, when the request is refused.
+  static Future<void> registerCurrentToken() async {
+    await AppStartup.servicesReady;
+    if (!_isInitialized) return;
+    await _getAndRegisterToken();
+  }
+
   /// Initialize local notifications for displaying FCM messages in foreground
   static Future<void> _initializeLocalNotifications() async {
     const AndroidInitializationSettings androidSettings =
@@ -238,8 +250,12 @@ class FirebaseNotificationService {
                  message.data['message'] ??
                  '';
     
-    final payload = message.data['payload'] ?? 
-                    message.data['chat_id']?.toString() ??
+    // A chat message already on screen needs no banner.
+    final openChat = ChatNavigation.chatIdFrom(data: message.data);
+    if (openChat != null && RealtimeUpdateService.isChatOpen(openChat)) return;
+
+    final payload = message.data['payload'] ??
+                    (openChat != null ? 'chat_$openChat' : null) ??
                     message.data['trip_id']?.toString();
 
     // Show local notification
@@ -279,14 +295,16 @@ class FirebaseNotificationService {
   /// Handle notification tap
   static void _handleNotificationTap(RemoteMessage message) {
     final data = message.data;
-    final chatId = data['chat_id'];
+    final chatId = ChatNavigation.chatIdFrom(data: data);
     final tripId = data['trip_id'];
-    final payload = data['payload'];
 
     print('📱 FCM Notification tapped - Chat ID: $chatId, Trip ID: $tripId');
 
-    // Navigate to notifications screen to view details
-    // User can then tap on the specific notification to see more details
+    // A chat message opens its conversation; anything else lists the notifications.
+    if (chatId != null) {
+      unawaited(ChatNavigation.openChat(chatId));
+      return;
+    }
     NavigationService.go('/notifications');
     
     // Optional: Handle specific navigation based on notification type
@@ -301,8 +319,12 @@ class FirebaseNotificationService {
   /// Handle local notification tap
   static void _onNotificationTapped(NotificationResponse response) {
     print('📱 Local notification tapped: ${response.payload}');
-    
-    // Navigate to notifications screen to view details
+
+    final chatId = ChatNavigation.chatIdFrom(payload: response.payload);
+    if (chatId != null) {
+      unawaited(ChatNavigation.openChat(chatId));
+      return;
+    }
     NavigationService.go('/notifications');
     
     // Optional: Handle specific navigation based on payload

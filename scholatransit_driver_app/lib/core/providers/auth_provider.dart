@@ -11,6 +11,7 @@ import '../models/password_reset_response.dart';
 import '../models/password_reset_confirm_request.dart';
 import '../models/password_reset_confirm_response.dart';
 import '../services/api_service.dart';
+import '../services/realtime_update_service.dart';
 import '../services/storage_service.dart';
 import '../config/app_config.dart';
 
@@ -30,6 +31,10 @@ class AuthState {
   /// True when user must change password before accessing app (e.g. new user with temp password).
   /// Null when backend does not send this flag (use flow-based fallback).
   final bool? mustChangePassword;
+  /// True while a stored session is being checked against the server and could
+  /// not be restored from the local cache alone. The splash waits on this rather
+  /// than guessing, so a returning driver is never sent to login mid-check.
+  final bool isRestoring;
 
   const AuthState({
     this.isLoading = false,
@@ -41,6 +46,7 @@ class AuthState {
     this.otpId,
     this.registrationEmail,
     this.mustChangePassword,
+    this.isRestoring = false,
   });
 
   AuthState copyWith({
@@ -53,6 +59,7 @@ class AuthState {
     int? otpId,
     String? registrationEmail,
     bool? mustChangePassword,
+    bool? isRestoring,
   }) {
     return AuthState(
       isLoading: isLoading ?? this.isLoading,
@@ -64,6 +71,7 @@ class AuthState {
       otpId: otpId ?? this.otpId,
       registrationEmail: registrationEmail ?? this.registrationEmail,
       mustChangePassword: mustChangePassword ?? this.mustChangePassword,
+      isRestoring: isRestoring ?? this.isRestoring,
     );
   }
 }
@@ -228,7 +236,68 @@ class AuthNotifier extends StateNotifier<AuthState> {
   bool _isCheckingAuth = false;
 
   AuthNotifier() : super(const AuthState()) {
+    _restoreFromStorage();
     _checkAuthStatus();
+  }
+
+  /// A session exists on this device if we hold a driver id and either token.
+  /// Whether the *server* still honours it is a separate, later question.
+  bool _hasStoredSession() {
+    final refresh = StorageService.getRefreshToken();
+    final access = StorageService.getAuthToken();
+    return StorageService.getDriverId() != null &&
+        ((refresh?.isNotEmpty ?? false) || (access?.isNotEmpty ?? false));
+  }
+
+  /// The driver as last saved on this device, or null if there is no usable
+  /// cache (missing, unparseable, wrong role, or not active).
+  Driver? _driverFromCache() {
+    try {
+      final cached = StorageService.getUserProfile();
+      if (cached == null || cached.isEmpty) return null;
+      final data = _extractUserFromResponse(cached) ?? _toStringKeyMap(cached);
+      if (data == null || data.isEmpty) return null;
+      final userType = data['user_type'] as String? ?? data['role'] as String?;
+      if (!_isAllowedUserType(userType)) return null;
+      if (!_isDriverActive(_getDriverStatusFromJson(data))) return null;
+      return Driver.fromJson(data);
+    } catch (e) {
+      print('🔐 DEBUG: Cached driver profile unusable: $e');
+      return null;
+    }
+  }
+
+  /// Decide "signed in?" from local storage alone, synchronously, before the
+  /// first frame. Like a chat app, a returning driver lands straight on the
+  /// dashboard — offline, on a slow network, or months later — and the server
+  /// verifies in the background ([_checkAuthStatus]). Waiting on the network to
+  /// decide this is what used to bounce people through the login screen.
+  void _restoreFromStorage() {
+    if (!_hasStoredSession()) return;
+    final driver = _driverFromCache();
+    if (driver != null) {
+      final cached = StorageService.getUserProfile();
+      state = state.copyWith(
+        isAuthenticated: true,
+        driver: driver,
+        profileRawData: cached,
+        mustChangePassword: _extractMustChangePassword(cached),
+      );
+      print('🔐 DEBUG: Session restored from local cache');
+    } else {
+      // Tokens but no usable cache: we must ask the server, and the splash
+      // should wait for the answer instead of assuming "logged out".
+      state = state.copyWith(isRestoring: true);
+    }
+  }
+
+  /// The server refused the refresh token, so this session is genuinely over
+  /// (logged out elsewhere, expired, or revoked). The only automatic sign-out
+  /// besides suspension; a network failure never reaches here.
+  void onSessionRejected() {
+    if (!state.isAuthenticated && !state.isRestoring) return;
+    print('🔐 DEBUG: Server rejected the refresh token - ending session');
+    logout();
   }
 
   Future<void> _checkAuthStatus() async {
@@ -241,24 +310,27 @@ class AuthNotifier extends StateNotifier<AuthState> {
     print('🔐 DEBUG: Checking authentication status...');
 
     try {
-      final token = StorageService.getAuthToken();
-      final driverId = StorageService.getDriverId();
-
-      print('🔐 DEBUG: Token exists: ${token != null}');
-      print('🔐 DEBUG: Driver ID: $driverId');
-      print('🔐 DEBUG: Current registration email: ${state.registrationEmail}');
-
-      if (token != null && driverId != null) {
-        print('🔐 DEBUG: Found existing auth, loading profile...');
-        // The app may have been closed for months. Renew the access token first
-        // so the profile load below authenticates on the first try.
-        await ApiService.ensureFreshSession();
-        await _loadDriverProfile();
-      } else {
+      if (!_hasStoredSession()) {
         print('🔐 DEBUG: No authentication found - user needs to login');
+        return;
       }
+      print('🔐 DEBUG: Found existing auth, verifying with server...');
+      // The app may have been closed for months. Renew the access token first
+      // so the profile load below authenticates on the first try. If the server
+      // refuses the refresh token, onSessionRejected() signs the user out.
+      await ApiService.ensureFreshSession();
+      // A rejected refresh token starts the sign-out (logout() resets state
+      // synchronously); don't pile requests on top of it.
+      if (!state.isAuthenticated && !state.isRestoring) return;
+      if (!_hasStoredSession()) return;
+      // Already showing the cached driver? Then this is a quiet refresh that
+      // must not surface errors, but its result still has to reach the UI.
+      await _loadDriverProfile(silent: state.isAuthenticated, forceUpdate: true);
     } finally {
       _isCheckingAuth = false;
+      if (mounted && state.isRestoring) {
+        state = state.copyWith(isRestoring: false, error: state.error);
+      }
     }
   }
 
@@ -503,6 +575,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// On transient failure, keeps current state (no error overlay).
   Future<void> refreshDriverProfileInBackground() async {
     if (state.isLoading) return; // Skip if user-initiated refresh is in progress
+    // Startup verification is already loading the profile; a second concurrent
+    // load would just repeat the same four requests.
+    if (_isCheckingAuth) return;
     await _loadDriverProfile(silent: true);
   }
 
@@ -592,7 +667,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
         _toStringKeyMap(map['profile']);
   }
 
-  Future<void> _loadDriverProfile({bool silent = false}) async {
+  /// [silent] loads without surfacing failures (the UI keeps whatever it has).
+  /// A silent load normally skips the state update when nothing key changed, to
+  /// avoid rebuilds on periodic checks; [forceUpdate] overrides that so the
+  /// startup verification can push fresh details over the cached ones.
+  Future<void> _loadDriverProfile({
+    bool silent = false,
+    bool forceUpdate = false,
+  }) async {
     try {
       final token = StorageService.getAuthToken();
       print(
@@ -820,6 +902,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         // In silent/background mode: skip state update if nothing meaningful changed.
         // This prevents rebuilds every 30s. We only need to update when profile differs.
         if (silent &&
+            !forceUpdate &&
             state.driver != null &&
             state.driver!.id == driver.id &&
             state.driver!.status == driver.status) {
@@ -881,9 +964,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
     print('🔐 DEBUG: User logged out, clearing auth state');
 
+    // Stop the chat feed and its polling: a signed-out phone must not keep calling the API.
+    RealtimeUpdateService.stopPolling();
+
     try {
       final token = StorageService.getAuthToken();
       if (token != null && token.isNotEmpty) {
+        // The server only honours a logout from an authenticated request, and the
+        // interceptor deliberately does not refresh-and-retry /logout. So renew a
+        // lapsed access token first, or the session would stay alive server-side.
+        await ApiService.ensureFreshSession();
         // Send the refresh token: it is what the server blacklists. Without it the
         // session stays valid server-side, and this one lasts years.
         final refresh = StorageService.getRefreshToken();
@@ -1243,6 +1333,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
       );
       if (response.success && response.data != null) {
         final mustChange = response.data!['must_change_password'] as bool?;
+        // The profile cache seeds the next cold start, so it must not keep
+        // claiming a password change is owed once it has been made.
+        final cached = StorageService.getUserProfile();
+        if (cached != null) {
+          await StorageService.saveUserProfile({
+            ...cached,
+            'must_change_password': mustChange ?? false,
+          });
+        }
         state = state.copyWith(
           isLoading: false,
           error: null,

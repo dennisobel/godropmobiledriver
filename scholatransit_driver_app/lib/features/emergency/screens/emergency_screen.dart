@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/providers/emergency_provider.dart';
 import '../../../core/providers/notification_provider.dart';
@@ -9,6 +8,10 @@ import '../../../core/providers/auth_provider.dart';
 import '../../../core/providers/trip_provider.dart';
 import '../../../core/providers/location_provider.dart';
 import '../../../core/providers/route_provider.dart';
+import '../../../core/providers/school_contacts_provider.dart';
+import '../../../core/services/contact_actions.dart';
+import '../emergency_specifics.dart';
+import '../widgets/emergency_details_sheet.dart';
 
 class EmergencyScreen extends ConsumerStatefulWidget {
   const EmergencyScreen({super.key});
@@ -240,20 +243,6 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
 
                 SizedBox(height: 32.h),
 
-                // Create Custom Alert Button
-                SlideTransition(
-                  position: _slideAnimation,
-                  child: _buildModernButton(
-                    onPressed: () => context.go('/emergency/create-alert'),
-                    icon: Icons.add_alert,
-                    label: 'Create Custom Alert',
-                    color: AppTheme.primaryColor,
-                    isGradient: true,
-                  ),
-                ),
-
-                SizedBox(height: 32.h),
-
                 // Emergency Contacts
                 SlideTransition(
                   position: _slideAnimation,
@@ -475,9 +464,13 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
                 Expanded(
                   child: _buildQuickActionButton(
                     icon: Icons.phone,
-                    label: 'Call 911',
+                    label: 'Call 999',
                     color: const Color(0xFFEF4444),
-                    onTap: () => _makeEmergencyCall('911'),
+                    onTap: () => ContactActions.call(
+                      context,
+                      '999',
+                      contactName: 'Emergency services',
+                    ),
                   ),
                 ),
                 SizedBox(width: 12.w),
@@ -532,41 +525,6 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
   }
 
   Widget _buildEmergencyActionsGrid(BuildContext context, WidgetRef ref) {
-    final actions = [
-      {
-        'type': 'medical',
-        'type_display': 'Medical Emergency',
-        'icon': Icons.medical_services,
-        'color': const Color(0xFFEF4444),
-        'gradient': [const Color(0xFFEF4444), const Color(0xFFDC2626)],
-        'description': 'Medical assistance needed',
-      },
-      {
-        'type': 'vehicle_breakdown',
-        'type_display': 'Vehicle Breakdown',
-        'icon': Icons.car_repair,
-        'color': const Color(0xFFF59E0B),
-        'gradient': [const Color(0xFFF59E0B), const Color(0xFFD97706)],
-        'description': 'Vehicle mechanical issue',
-      },
-      {
-        'type': 'student_emergency',
-        'type_display': 'Student Emergency',
-        'icon': Icons.school,
-        'color': const Color(0xFF3B82F6),
-        'gradient': [const Color(0xFF3B82F6), const Color(0xFF2563EB)],
-        'description': 'Student safety concern',
-      },
-      {
-        'type': 'safety',
-        'type_display': 'Safety Issue',
-        'icon': Icons.security,
-        'color': const Color(0xFF6B7280),
-        'gradient': [const Color(0xFF6B7280), const Color(0xFF4B5563)],
-        'description': 'Safety concern or incident',
-      },
-    ];
-
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -589,7 +547,7 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
                 Icon(Icons.emergency, color: AppTheme.primaryColor, size: 24.w),
                 SizedBox(width: 12.w),
                 Text(
-                  'Emergency Types',
+                  'Report an Emergency',
                   style: TextStyle(
                     fontSize: 18.sp,
                     fontWeight: FontWeight.bold,
@@ -598,29 +556,32 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
                 ),
               ],
             ),
-            SizedBox(height: 20.h),
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: actions.length,
-              itemBuilder: (context, index) {
-                final action = actions[index];
-                return Container(
-                  margin: EdgeInsets.only(
-                    bottom: index < actions.length - 1 ? 16.h : 0,
-                  ),
-                  child: _buildListActionCard(
-                    context: context,
-                    ref: ref,
-                    type: action['type'] as String,
-                    typeDisplay: action['type_display'] as String,
-                    icon: action['icon'] as IconData,
-                    gradient: action['gradient'] as List<Color>,
-                    description: action['description'] as String,
-                  ),
-                );
-              },
+            SizedBox(height: 6.h),
+            Text(
+              "Pick what happened, then answer a few quick taps so the school and parents know exactly what's going on.",
+              style: TextStyle(fontSize: 13.sp, color: AppTheme.textSecondary),
             ),
+            for (final group in emergencyGroups) ...[
+              SizedBox(height: 22.h),
+              Text(
+                group.title,
+                style: TextStyle(
+                  fontSize: 15.sp,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              SizedBox(height: 2.h),
+              Text(
+                group.hint,
+                style: TextStyle(fontSize: 12.sp, color: AppTheme.textSecondary),
+              ),
+              SizedBox(height: 10.h),
+              for (final kind in group.kinds) ...[
+                _buildListActionCard(context: context, kind: kind),
+                SizedBox(height: 12.h),
+              ],
+            ],
           ],
         ),
       ),
@@ -630,15 +591,11 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
   // List-style action card for vertical layout
   Widget _buildListActionCard({
     required BuildContext context,
-    required WidgetRef ref,
-    required String type,
-    required String typeDisplay,
-    required IconData icon,
-    required List<Color> gradient,
-    required String description,
+    required EmergencyKind kind,
   }) {
+    final gradient = kind.gradient;
     return GestureDetector(
-      onTap: () => _showEmergencyDialog(context, ref, type),
+      onTap: () => _openEmergencySheet(context, kind),
       child: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -659,7 +616,7 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
           color: Colors.transparent,
           child: InkWell(
             borderRadius: BorderRadius.circular(16.r),
-            onTap: () => _showEmergencyDialog(context, ref, type),
+            onTap: () => _openEmergencySheet(context, kind),
             child: Padding(
               padding: EdgeInsets.all(20.w),
               child: Row(
@@ -675,7 +632,7 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
                         width: 1,
                       ),
                     ),
-                    child: Icon(icon, color: Colors.white, size: 24.w),
+                    child: Icon(kind.icon, color: Colors.white, size: 24.w),
                   ),
 
                   SizedBox(width: 16.w),
@@ -687,7 +644,7 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
                       children: [
                         // Title
                         Text(
-                          typeDisplay,
+                          kind.label,
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 16.sp,
@@ -701,7 +658,7 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
 
                         // Description
                         Text(
-                          description,
+                          kind.description,
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.9),
                             fontSize: 14.sp,
@@ -736,86 +693,9 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
     );
   }
 
-  Widget _buildModernButton({
-    required VoidCallback onPressed,
-    required IconData icon,
-    required String label,
-    required Color color,
-    bool isGradient = false,
-  }) {
-    return Container(
-      width: double.infinity,
-      height: 60.h,
-      decoration: BoxDecoration(
-        gradient: isGradient
-            ? LinearGradient(
-                colors: [color, color.withValues(alpha: 0.8)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              )
-            : null,
-        color: isGradient ? null : color,
-        borderRadius: BorderRadius.circular(20.r),
-        boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha: 0.3),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20.r),
-          onTap: onPressed,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 24.w),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, color: Colors.white, size: 24.w),
-                SizedBox(width: 12.w),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18.sp,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildEmergencyContacts(BuildContext context) {
-    final contacts = [
-      {
-        'icon': Icons.phone,
-        'label': 'Emergency Hotline',
-        'number': '911',
-        'color': const Color(0xFFEF4444),
-        'description': 'Police, Fire, Medical',
-      },
-      {
-        'icon': Icons.school,
-        'label': 'School Office',
-        'number': '+254 700 000 000',
-        'color': const Color(0xFF3B82F6),
-        'description': 'School administration',
-      },
-      {
-        'icon': Icons.local_police,
-        'label': 'Police',
-        'number': '999',
-        'color': const Color(0xFF6B7280),
-        'description': 'Local police station',
-      },
-    ];
+    final contactsAsync = ref.watch(schoolContactsProvider);
+    final contacts = contactsAsync.valueOrNull ?? nationalEmergencyContacts;
 
     return Container(
       decoration: BoxDecoration(
@@ -849,13 +729,22 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
               ],
             ),
             SizedBox(height: 20.h),
+            if (contactsAsync.isLoading)
+              Padding(
+                padding: EdgeInsets.only(bottom: 12.h),
+                child: const LinearProgressIndicator(minHeight: 2),
+              ),
             ...contacts.map(
               (contact) => _buildEnhancedContactItem(
-                icon: contact['icon'] as IconData,
-                label: contact['label'] as String,
-                number: contact['number'] as String,
-                color: contact['color'] as Color,
-                description: contact['description'] as String,
+                icon: _contactIcon(contact.contactType),
+                label: contact.name,
+                number: contact.phoneNumber,
+                color: _contactColor(contact.contactType),
+                description: [
+                  if (contact.role.isNotEmpty) contact.role,
+                  if (contact.availability != null && contact.availability!.isNotEmpty)
+                    contact.availability!,
+                ].join(' · '),
               ),
             ),
           ],
@@ -877,7 +766,7 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16.r),
-          onTap: () => _makeEmergencyCall(number),
+          onTap: () => ContactActions.call(context, number, contactName: label),
           child: Container(
             padding: EdgeInsets.all(20.w),
             decoration: BoxDecoration(
@@ -1121,272 +1010,169 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
     }
   }
 
-  String _getEmergencyTypeDisplay(String emergencyType) {
-    switch (emergencyType) {
-      case 'vehicle_breakdown':
-        return 'Vehicle Breakdown';
-      case 'accident':
-        return 'Accident';
-      case 'weather_emergency':
-        return 'Weather Emergency';
-      case 'medical_emergency':
-        return 'Medical Emergency';
-      case 'security_threat':
-        return 'Security Threat';
-      case 'route_blocked':
-        return 'Route Blocked';
-      case 'delay':
-        return 'Delay';
-      case 'cancellation':
-        return 'Cancellation';
-      case 'early_dismissal':
-        return 'Early Dismissal';
-      case 'late_pickup':
-        return 'Late Pickup';
-      case 'missing_student':
-        return 'Missing Student';
-      case 'mechanical_issue':
-        return 'Mechanical Issue';
-      case 'fuel_shortage':
-        return 'Fuel Shortage';
-      case 'driver_emergency':
-        return 'Driver Emergency';
-      case 'safety':
-        return 'Safety Issue';
-      case 'maintenance':
-        return 'Maintenance';
-      case 'schedule':
-        return 'Schedule Change';
+  IconData _contactIcon(String type) {
+    switch (type) {
+      case 'school':
+        return Icons.school;
+      case 'transport':
+        return Icons.directions_bus;
+      case 'police':
+        return Icons.local_police;
+      case 'medical':
+        return Icons.local_hospital;
+      case 'fire':
+        return Icons.local_fire_department;
       default:
-        return emergencyType
-            .replaceAll('_', ' ')
-            .split(' ')
-            .map(
-              (word) => word.isNotEmpty
-                  ? word[0].toUpperCase() + word.substring(1)
-                  : word,
-            )
-            .join(' ');
+        return Icons.phone;
     }
   }
 
-  // Helper methods for quick actions
-  void _makeEmergencyCall(String number) {
-    // TODO: Implement phone call functionality
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Calling $number...'),
-        backgroundColor: AppTheme.primaryColor,
-      ),
-    );
+  Color _contactColor(String type) {
+    switch (type) {
+      case 'school':
+      case 'transport':
+        return const Color(0xFF3B82F6);
+      case 'police':
+        return const Color(0xFF6B7280);
+      default:
+        return const Color(0xFFEF4444);
+    }
   }
 
-  void _shareLocation(BuildContext context, WidgetRef ref) {
-    // TODO: Implement location sharing
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Sharing current location...'),
-        backgroundColor: AppTheme.successColor,
-      ),
+  /// Gets a fresh GPS fix and opens the share sheet (WhatsApp, SMS, ...) with a
+  /// maps link plus the bus and route, so the driver can send it to anyone.
+  Future<void> _shareLocation(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Getting your location...'), duration: Duration(seconds: 2)),
     );
+    final position = await ref.read(locationProvider.notifier).getCurrentPosition() ??
+        ref.read(locationProvider).currentPosition;
+    if (!context.mounted) return;
+    messenger.hideCurrentSnackBar();
+    if (position == null) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('Location unavailable. Turn on location and try again.'),
+      ));
+      return;
+    }
+
+    final driver = ref.read(authProvider).driver;
+    final trip = ref.read(tripProvider).currentTrip;
+    final lines = <String>[
+      'GoDrop: ${driver != null ? driver.fullName : 'School bus driver'} needs help.',
+      if (trip?.vehicleName != null) 'Bus: ${trip!.vehicleName}',
+      if (trip?.routeName != null) 'Route: ${trip!.routeName}',
+      'Location: ${ContactActions.mapsLink(position.latitude, position.longitude)}',
+    ];
+    await ContactActions.share(context, lines.join('\n'), subject: 'Bus location');
   }
 
-  void _showEmergencyDialog(
-    BuildContext context,
-    WidgetRef ref,
-    String emergencyType,
-  ) {
-    showDialog(
+  void _openEmergencySheet(BuildContext context, EmergencyKind kind) {
+    final students =
+        ref.read(tripProvider).students.where((s) => s.id > 0).toList();
+    showModalBottomSheet<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20.r),
-        ),
-        title: Row(
-          children: [
-            Icon(Icons.warning, color: AppTheme.errorColor, size: 24.w),
-            SizedBox(width: 12.w),
-            Text(
-              '${_getEmergencyTypeDisplay(emergencyType)} Alert',
-              style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Are you sure you want to send an emergency alert for ${_getEmergencyTypeDisplay(emergencyType)}?',
-              style: TextStyle(fontSize: 14.sp),
-            ),
-            SizedBox(height: 16.h),
-            Container(
-              padding: EdgeInsets.all(12.w),
-              decoration: BoxDecoration(
-                color: AppTheme.errorColor.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8.r),
-                border: Border.all(
-                  color: AppTheme.errorColor.withValues(alpha: 0.3),
-                  width: 1,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info, color: AppTheme.errorColor, size: 16.w),
-                  SizedBox(width: 8.w),
-                  Expanded(
-                    child: Text(
-                      'This will notify authorities and school administration immediately.',
-                      style: TextStyle(
-                        fontSize: 12.sp,
-                        color: AppTheme.errorColor,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => context.pop(),
-            style: TextButton.styleFrom(
-              foregroundColor: AppTheme.textSecondary,
-            ),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              context.pop();
-              _sendEmergencyAlert(context, ref, emergencyType);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.errorColor,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12.r),
-              ),
-            ),
-            child: const Text('Send Alert'),
-          ),
-        ],
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => EmergencyDetailsSheet(
+        kind: kind,
+        students: students,
+        onSend: _sendQuickAlert,
       ),
     );
   }
 
-  void _sendEmergencyAlert(
-    BuildContext context,
-    WidgetRef ref,
-    String emergencyType,
-  ) async {
+  /// Sends the driver's answers; returns an error message, or null when sent.
+  Future<String?> _sendQuickAlert(EmergencyReport report) async {
+    final authState = ref.read(authProvider);
+    final tripState = ref.read(tripProvider);
+    final locationState = ref.read(locationProvider);
+    final routeState = ref.read(routeProvider);
+
+    if (authState.driver == null) {
+      return 'Driver information not available. Please sign in again.';
+    }
+
+    final trip = tripState.currentTrip;
+    final vehicleId = resolveEmergencyVehicleId(
+      tripVehicleId: trip?.vehicleId,
+      assignmentVehicleIds: routeState.assignments.map((a) => a.vehicleId),
+      listedVehicleIds: routeState.vehicles
+          .map((v) => v['id'])
+          .whereType<int>(),
+    );
+    final routeId = resolveEmergencyRouteId(
+      tripRouteId: trip?.routeId,
+      assignmentRouteIds: routeState.assignments.map((a) => a.routeId),
+      listedRouteIds: routeState.routes.map((r) => r.id),
+    );
+    final studentIds = tripState.students
+        .map((s) => s.id)
+        .where((id) => id > 0)
+        .toList();
+    final position = locationState.currentPosition;
+    final address = locationState.currentAddress;
+
+    final success = await ref
+        .read(emergencyProvider.notifier)
+        .createEmergencyAlert(
+          emergencyType: report.kind.type,
+          severity: report.severity,
+          // Newer servers write their own specific title and description
+          // from `details`; these are for older ones.
+          title: report.kind.fallbackTitle(report.answers),
+          description: report.kind.fallbackDescription(
+            report.answers,
+            delayMinutes: report.delayMinutes,
+          ),
+          vehicle: vehicleId,
+          route: routeId,
+          studentIds: studentIds.isNotEmpty ? studentIds : null,
+          subjectStudentIds: report.studentIds,
+          details: {
+            ...report.answers,
+            if (report.note.isNotEmpty) 'note': report.note,
+          },
+          location: position != null
+              ? '${position.latitude},${position.longitude}'
+              : null,
+          address: address,
+          affectedStudentsCount: tripState.students.length,
+          estimatedDelayMinutes: report.delayMinutes,
+          metadata: {
+            'triggered_by': 'driver_app',
+            'driver_id': authState.driver!.id,
+            'trip_id': trip?.id,
+          },
+        );
+
+    if (!success) {
+      final error = ref.read(emergencyProvider).error;
+      return 'Could not send the alert: ${error ?? 'unknown error'}. Check your connection and try again.';
+    }
+
     try {
-      // Get current trip, driver info, and location
-      final authState = ref.read(authProvider);
-      final tripState = ref.read(tripProvider);
-      final locationState = ref.read(locationProvider);
-      final routeState = ref.read(routeProvider);
-
-      if (authState.driver == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Driver information not available'),
-            backgroundColor: AppTheme.errorColor,
-          ),
-        );
-        return;
-      }
-
-      final trip = tripState.currentTrip;
-      final vehicleId = resolveEmergencyVehicleId(
-        tripVehicleId: trip?.vehicleId,
-        assignmentVehicleIds: routeState.assignments.map((a) => a.vehicleId),
-        listedVehicleIds: routeState.vehicles
-            .map((v) => v['id'])
-            .whereType<int>(),
-      );
-      final routeId = resolveEmergencyRouteId(
-        tripRouteId: trip?.routeId,
-        assignmentRouteIds: routeState.assignments.map((a) => a.routeId),
-        listedRouteIds: routeState.routes.map((r) => r.id),
-      );
-      final studentIds = tripState.students
-          .map((s) => s.id)
-          .where((id) => id > 0)
-          .toList();
-
-      // Create emergency alert
-      final success = await ref
-          .read(emergencyProvider.notifier)
-          .createEmergencyAlert(
-            emergencyType: emergencyType,
-            severity: 'high',
-            title: '${_getEmergencyTypeDisplay(emergencyType)} Alert',
-            description: 'Emergency alert triggered by driver',
-            vehicle: vehicleId,
-            route: routeId,
-            studentIds: studentIds.isNotEmpty ? studentIds : null,
-            location:
-                '${locationState.currentPosition?.latitude ?? 0.0},${locationState.currentPosition?.longitude ?? 0.0}',
-            address: 'Current location',
-            estimatedResolution: DateTime.now()
-                .add(const Duration(hours: 2))
-                .toIso8601String(),
-            affectedStudentsCount: tripState.students.length,
-            estimatedDelayMinutes: 60,
-            metadata: {
-              'triggered_by': 'driver_app',
-              'driver_id': authState.driver!.id,
-              'trip_id': tripState.currentTrip?.id,
-            },
+      await ref
+          .read(notificationProvider.notifier)
+          .showEmergencyNotification(
+            title: '${report.kind.label} alert sent',
+            body: 'The school and the parents on this trip are being notified.',
           );
-
-      if (success) {
-        // Show notification
-        try {
-          await ref
-              .read(notificationProvider.notifier)
-              .showEmergencyNotification(
-                title: 'Emergency Alert Sent',
-                body: '$emergencyType alert has been sent to authorities',
-              );
-          print('🚨 DEBUG: Emergency notification sent successfully');
-        } catch (e) {
-          print('🚨 DEBUG: Failed to send emergency notification: $e');
-          // Continue even if notification fails
-        }
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '${_getEmergencyTypeDisplay(emergencyType)} alert sent successfully',
-            ),
-            backgroundColor: AppTheme.successColor,
-          ),
-        );
-      } else {
-        final emergencyState = ref.read(emergencyProvider);
-        final errorMessage = emergencyState.error ?? 'Unknown error occurred';
-        print('🚨 DEBUG: Emergency alert creation failed: $errorMessage');
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Failed to send ${_getEmergencyTypeDisplay(emergencyType)} alert: $errorMessage',
-            ),
-            backgroundColor: AppTheme.errorColor,
-            duration: const Duration(seconds: 5),
-          ),
-        );
-      }
-    } catch (e) {
+    } catch (_) {
+      // The alert is sent; a missing local notification is not worth failing over.
+    }
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Error sending alert: $e'),
-          backgroundColor: AppTheme.errorColor,
+          content: Text(
+            '${report.kind.label} alert sent. The school and the parents on this trip are being notified.',
+          ),
+          backgroundColor: AppTheme.successColor,
         ),
       );
+      ref.read(emergencyProvider.notifier).loadEmergencyAlerts();
     }
+    return null;
   }
 }

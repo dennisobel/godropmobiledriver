@@ -2,15 +2,49 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../config/app_config.dart';
 import '../utils/jwt_utils.dart';
+import 'network_resilience.dart';
 import 'storage_service.dart';
+
+/// How a token refresh ended. The split between [rejected] and [unavailable] is
+/// the whole point: a session is only over when the server *says* so. A timeout,
+/// a dead connection or a 5xx says nothing about the refresh token, and treating
+/// it as a verdict would sign out users whose credentials are perfectly good.
+enum SessionRefresh {
+  /// New tokens were issued and saved.
+  refreshed,
+
+  /// The server answered and refused the refresh token (expired, revoked by
+  /// logout, or the account was suspended). The session is over.
+  rejected,
+
+  /// No verdict: network failure, server error, or nothing to refresh with.
+  /// Keep the session and try again later.
+  unavailable,
+}
 
 class ApiService {
   static late Dio _dio;
   static final Connectivity _connectivity = Connectivity();
   static void Function(String message)? _onSuspensionDetected;
-  static Future<bool>? _refreshInProgress;
+  static void Function()? _onSessionRejected;
+  static Future<SessionRefresh>? _refreshInProgress;
+
+  /// The underlying client, so tests can swap in a fake HTTP adapter.
+  @visibleForTesting
+  static Dio get dioForTesting => _dio;
+
+  /// Delay before each retry of a dropped connection; its length is the number
+  /// of retries. Tests that script "offline" responses set this to `const []`
+  /// so they exercise session logic rather than waiting out real backoff timers
+  /// (which would also leak into the next test via [_refreshInProgress]).
+  @visibleForTesting
+  static List<Duration> retryBackoff = const [
+    Duration(milliseconds: 600),
+    Duration(milliseconds: 1500),
+  ];
 
   /// Register callback for when API returns suspension/deactivation (401/403).
   /// Used to log out immediately when any API call hits a suspended account.
@@ -18,18 +52,33 @@ class ApiService {
     _onSuspensionDetected = callback;
   }
 
-  /// Attempt to refresh the access token. Returns true if successful.
-  static Future<bool> _attemptTokenRefresh() async {
-    if (_refreshInProgress != null) {
-      return _refreshInProgress!;
-    }
-    _refreshInProgress = _doTokenRefresh();
+  /// Register callback for when the server refuses the refresh token, i.e. the
+  /// session has been revoked or has expired. This is the only automatic route
+  /// to being signed out besides suspension.
+  static void setSessionRejectedCallback(void Function()? callback) {
+    _onSessionRejected = callback;
+  }
+
+  /// Refresh the access token, collapsing concurrent callers onto one request.
+  /// Reports a rejected refresh token to the session-rejected callback exactly
+  /// once per attempt, whoever triggered it.
+  static Future<SessionRefresh> _attemptTokenRefresh() async {
+    final inFlight = _refreshInProgress;
+    if (inFlight != null) return inFlight;
+    final attempt = _doTokenRefresh();
+    _refreshInProgress = attempt;
     try {
-      return await _refreshInProgress!;
+      final outcome = await attempt;
+      if (outcome == SessionRefresh.rejected) _onSessionRejected?.call();
+      return outcome;
     } finally {
       _refreshInProgress = null;
     }
   }
+
+  /// Force a refresh and report how it ended. Lets a caller tell "the server
+  /// refused my credentials" apart from "I couldn't reach the server".
+  static Future<SessionRefresh> refreshSession() => _attemptTokenRefresh();
 
   /// Refresh now if the access token is gone or about to lapse.
   ///
@@ -42,33 +91,51 @@ class ApiService {
     await _attemptTokenRefresh();
   }
 
-  static Future<bool> _doTokenRefresh() async {
+  static Future<SessionRefresh> _doTokenRefresh() async {
+    final refreshToken = StorageService.getRefreshToken();
+    if (refreshToken == null || refreshToken.isEmpty) {
+      return SessionRefresh.unavailable;
+    }
     try {
-      final refreshToken = StorageService.getRefreshToken();
-      if (refreshToken == null || refreshToken.isEmpty) return false;
       final response = await _dio.post<Map<String, dynamic>>(
         AppConfig.refreshTokenEndpoint,
         data: {'refresh': refreshToken},
       );
-      if (response.statusCode == 200 && response.data != null) {
-        final data = response.data!;
-        final access =
-            data['access'] ?? data['access_token'] ?? '';
-        if (access.isNotEmpty) {
+      final data = response.data;
+      if (response.statusCode == 200 && data != null) {
+        final access = data['access'] ?? data['access_token'] ?? '';
+        if (access is String && access.isNotEmpty) {
           await StorageService.saveAuthToken(access);
           // The server re-issues the refresh token on every refresh, and its new
           // expiry is what keeps the session alive. Dropping it here would strand
           // the session on the original token's expiry and force a re-login then.
-          final newRefresh =
-              data['refresh'] ?? data['refresh_token'] ?? '';
+          final newRefresh = data['refresh'] ?? data['refresh_token'] ?? '';
           if (newRefresh is String && newRefresh.isNotEmpty) {
             await StorageService.saveRefreshToken(newRefresh);
           }
-          return true;
+          return SessionRefresh.refreshed;
         }
       }
-    } catch (_) {}
-    return false;
+    } on DioException catch (e) {
+      final code = e.response?.statusCode;
+      // Only the app's own JSON error counts as a verdict. A proxy or captive
+      // portal can also answer 400/403, and that says nothing about the token.
+      if ((code == 400 || code == 401 || code == 403) &&
+          e.response?.data is Map) {
+        if (code == 403) {
+          // The backend refuses refresh for suspended/deactivated drivers with a
+          // 403; surface the reason instead of a silent bounce to login.
+          final msg = _extractSuspensionMessage(e.response?.data);
+          if (msg != null && _onSuspensionDetected != null) {
+            _onSuspensionDetected!(msg);
+          }
+        }
+        return SessionRefresh.rejected;
+      }
+    } catch (_) {
+      // Parse/IO fault: not a statement about the token.
+    }
+    return SessionRefresh.unavailable;
   }
 
   static Future<void> init() async {
@@ -88,11 +155,27 @@ class ApiService {
     // DEBUG: Print the actual base URL being used
     print('🔥 Driver API Base URL: ${AppConfig.apiBaseUrl}');
 
-    // Add interceptors
+    hardenTransport(_dio);
+
+    // Add interceptors. The retry interceptor goes first so a dropped
+    // connection is retried before the 401-refresh/suspension logic sees it.
+    _dio.interceptors.add(
+      ConnectionRetryInterceptor(
+        dio: _dio,
+        isOffline: _isOffline,
+        backoff: retryBackoff,
+      ),
+    );
     _dio.interceptors.add(_authInterceptor());
     _dio.interceptors.add(_suspensionInterceptor());
     _dio.interceptors.add(_loggingInterceptor());
     _dio.interceptors.add(_errorInterceptor());
+  }
+
+  /// Whether the OS reports no network at all (used only to word the error).
+  static Future<bool> _isOffline() async {
+    final result = await _connectivity.checkConnectivity();
+    return result.contains(ConnectivityResult.none);
   }
 
   /// Paths that return the current driver's account status. Only these can trigger suspension.
@@ -225,7 +308,8 @@ class ApiService {
 
         // If 401 on non-auth endpoints: try token refresh first
         if (!isAuthEndpoint && code == 401 && hasToken) {
-          final refreshed = await _attemptTokenRefresh();
+          final refreshed =
+              await _attemptTokenRefresh() == SessionRefresh.refreshed;
           if (refreshed) {
             try {
               final response = await _dio.fetch(error.requestOptions);
@@ -246,19 +330,6 @@ class ApiService {
           }
         }
 
-        if (error.type == DioExceptionType.connectionTimeout ||
-            error.type == DioExceptionType.receiveTimeout ||
-            error.type == DioExceptionType.sendTimeout) {
-          // Handle timeout errors
-          final connectivityResult = await _connectivity.checkConnectivity();
-          if (connectivityResult.contains(ConnectivityResult.none)) {
-            error = DioException(
-              requestOptions: error.requestOptions,
-              error: 'No internet connection',
-              type: DioExceptionType.unknown,
-            );
-          }
-        }
         handler.next(error);
       },
     );
@@ -384,9 +455,11 @@ class ApiService {
         queryParameters: queryParameters,
         options: options,
       );
-      return ApiResponse<T>.success(response.data);
+      return ApiResponse<T>.success(response.data, response.statusCode);
     } on DioException catch (e) {
-      return ApiResponse<T>.error(_handleDioError(e));
+      // statusCode stays null for connection failures, which lets callers
+      // tell "offline, retry later" apart from "the server refused".
+      return ApiResponse<T>.error(_handleDioError(e), e.response?.statusCode);
     } catch (e) {
       return ApiResponse<T>.error('Unexpected error: $e');
     }
@@ -517,7 +590,7 @@ class ApiService {
       case DioExceptionType.receiveTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.transformTimeout:
-        return 'Connection timeout. The server may be starting up—please try again in a moment.';
+        return describeConnectionFailure(error);
       case DioExceptionType.badResponse:
         final statusCode = error.response?.statusCode;
         final data = error.response?.data;
@@ -568,10 +641,13 @@ class ApiService {
       case DioExceptionType.cancel:
         return 'Request was cancelled.';
       case DioExceptionType.connectionError:
-        return 'Cannot reach server. It may be starting up—please try again in a moment.';
+        return describeConnectionFailure(error);
       case DioExceptionType.badCertificate:
         return 'Certificate error. Please check your connection.';
       case DioExceptionType.unknown:
+        // A reset/closed socket or cut TLS handshake is a connection problem
+        // too, even though Dio files it under "unknown".
+        if (isConnectionFailure(error)) return describeConnectionFailure(error);
         return 'Connection failed. Please try again in a moment.';
     }
   }

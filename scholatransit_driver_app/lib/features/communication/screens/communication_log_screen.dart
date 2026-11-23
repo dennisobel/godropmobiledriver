@@ -173,12 +173,6 @@ class _CommunicationLogScreenState extends State<CommunicationLogScreen> {
             onPressed: _showStatistics,
             icon: const Icon(Icons.analytics),
           ),
-          // Debug button - remove in production
-          IconButton(
-            onPressed: _addTestLogs,
-            icon: const Icon(Icons.bug_report),
-            tooltip: 'Add test logs (debug)',
-          ),
         ],
       ),
       body: Column(
@@ -635,24 +629,5 @@ class _CommunicationLogScreenState extends State<CommunicationLogScreen> {
         ],
       ),
     );
-  }
-
-  // Debug method - remove in production
-  Future<void> _addTestLogs() async {
-    try {
-      await SimpleCommunicationLogService.addTestLogs();
-      await _loadLogs(); // Refresh the display
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Test logs added successfully')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Error adding test logs: $e')));
-      }
-    }
   }
 }

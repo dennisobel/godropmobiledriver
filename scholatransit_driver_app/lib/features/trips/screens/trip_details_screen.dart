@@ -616,62 +616,6 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
     );
   }
 
-  Widget _buildInfoRow(String label, String value) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: 8.h),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 120.w,
-            child: Text(
-              label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: AppTheme.textSecondary,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(value, style: Theme.of(context).textTheme.bodyMedium),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLocationRow(
-    String label,
-    String location,
-    IconData icon,
-    Color color,
-  ) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: 12.h),
-      child: Row(
-        children: [
-          Icon(icon, color: color, size: 20.w),
-          SizedBox(width: 8.w),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AppTheme.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                Text(location, style: Theme.of(context).textTheme.bodyMedium),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   String _studentListInitial(Student student) {
     for (final part in [student.firstName, student.lastName]) {
       final t = part.trim();
@@ -759,36 +703,6 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
     );
   }
 
-  List<Color> _getStatusGradient(TripStatus status) {
-    switch (status) {
-      case TripStatus.pending:
-        return [AppTheme.warningColor, AppTheme.warningColor.withValues(alpha: 0.8)];
-      case TripStatus.inProgress:
-        return [AppTheme.primaryColor, AppTheme.primaryVariant];
-      case TripStatus.completed:
-        return [AppTheme.successColor, AppTheme.successColor.withValues(alpha: 0.8)];
-      case TripStatus.cancelled:
-        return [AppTheme.errorColor, AppTheme.errorColor.withValues(alpha: 0.8)];
-      case TripStatus.delayed:
-        return [AppTheme.warningColor, AppTheme.warningColor.withValues(alpha: 0.8)];
-    }
-  }
-
-  IconData _getStatusIcon(TripStatus status) {
-    switch (status) {
-      case TripStatus.pending:
-        return Icons.schedule;
-      case TripStatus.inProgress:
-        return Icons.directions_bus;
-      case TripStatus.completed:
-        return Icons.check_circle;
-      case TripStatus.cancelled:
-        return Icons.cancel;
-      case TripStatus.delayed:
-        return Icons.warning;
-    }
-  }
-
   String _getStatusText(TripStatus status) {
     switch (status) {
       case TripStatus.pending:
@@ -804,21 +718,6 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
     }
   }
 
-  String _getStatusDescription(TripStatus status) {
-    switch (status) {
-      case TripStatus.pending:
-        return 'Trip is scheduled and waiting to start';
-      case TripStatus.inProgress:
-        return 'Trip is currently active';
-      case TripStatus.completed:
-        return 'Trip has been completed successfully';
-      case TripStatus.cancelled:
-        return 'Trip has been cancelled';
-      case TripStatus.delayed:
-        return 'Trip is running behind schedule';
-    }
-  }
-
   String _getTripTypeText(TripType type) {
     switch (type) {
       case TripType.pickup:
@@ -830,10 +729,6 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
       case TripType.emergency:
         return 'Emergency';
     }
-  }
-
-  String _formatDateTime(DateTime dateTime) {
-    return '${dateTime.day}/${dateTime.month}/${dateTime.year} ${dateTime.hour.toString().padLeft(2, '0')}:${dateTime.minute.toString().padLeft(2, '0')}';
   }
 
   String _formatDuration(int minutes) {

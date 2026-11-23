@@ -18,12 +18,22 @@ class CommunicationService {
     );
   }
 
-  /// Create a Driver-Parent chat (student_id in URL)
+  /// Create a Driver-Parent chat (student_id in URL). With several guardians, [parentId]
+  /// picks one; by default it is the primary contact.
   static Future<ApiResponse<Map<String, dynamic>>> createDriverParentChat({
     required int studentId,
+    int? parentId,
   }) async {
     final path = '/communication/driver-parent/$studentId/';
-    return ApiService.post<Map<String, dynamic>>(path);
+    return ApiService.post<Map<String, dynamic>>(
+      path,
+      data: parentId != null ? {'parent_id': parentId} : null,
+    );
+  }
+
+  /// Open the chat with the school office ("Message school").
+  static Future<ApiResponse<Map<String, dynamic>>> createSchoolChat() async {
+    return ApiService.post<Map<String, dynamic>>('/communication/school/');
   }
 
   /// Create an Admin-Driver chat (driver_id in URL)
@@ -68,13 +78,24 @@ class CommunicationService {
     return ApiService.get<dynamic>(path);
   }
 
-  /// Get messages in chat
+  /// Get messages in chat, oldest first. With no cursor this is the NEWEST window (50).
+  /// [after] returns only messages newer than that id (cheap polling), [before] pages back.
   /// Handles both direct List and wrapped response
   static Future<ApiResponse<dynamic>> getChatMessages({
     required int chatId,
+    int? after,
+    int? before,
+    int? limit,
   }) async {
     final path = '/communication/chats/$chatId/messages/';
-    return ApiService.get<dynamic>(path);
+    return ApiService.get<dynamic>(
+      path,
+      queryParameters: {
+        if (after != null) 'after': after,
+        if (before != null) 'before': before,
+        if (limit != null) 'limit': limit,
+      },
+    );
   }
 
   /// Send text message

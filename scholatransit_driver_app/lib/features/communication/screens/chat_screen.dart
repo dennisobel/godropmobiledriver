@@ -282,16 +282,11 @@ class _ChatScreenState extends State<ChatScreen> {
           _isLoading = false;
         });
 
-        // Initialize last message ID and read status tracking for real-time updates
+        // Remember where this chat stands so polling only asks for what is new
         if (updatedMessages.isNotEmpty) {
-          final lastMessageId = updatedMessages.last.id;
           RealtimeUpdateService.initializeChatLastMessage(
             widget.conversation.id,
-            lastMessageId,
-          );
-          RealtimeUpdateService.initializeChatReadStatus(
-            widget.conversation.id,
-            updatedMessages,
+            updatedMessages.last.id,
           );
         }
 

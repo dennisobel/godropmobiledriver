@@ -219,8 +219,12 @@ class EmergencyNotifier extends StateNotifier<EmergencyState> {
     int? vehicle,
     int? route,
     List<int>? studentIds,
-    required String location,
-    required String address,
+    // The students the alert is specifically about (e.g. the one who is unwell)
+    List<int>? subjectStudentIds,
+    // Answers to the type's questions (see features/emergency/emergency_specifics.dart)
+    Map<String, dynamic>? details,
+    String? location,
+    String? address,
     String? estimatedResolution,
     int? affectedStudentsCount,
     int? estimatedDelayMinutes,
@@ -245,8 +249,11 @@ class EmergencyNotifier extends StateNotifier<EmergencyState> {
         if (vehicleId != null) 'vehicle': vehicleId,
         if (routeId != null) 'route': routeId,
         if (studentIds != null && studentIds.isNotEmpty) 'student_ids': studentIds,
-        'location': location,
-        'address': address,
+        if (subjectStudentIds != null && subjectStudentIds.isNotEmpty)
+          'subject_student_ids': subjectStudentIds,
+        if (details != null && details.isNotEmpty) 'details': details,
+        if (location != null && location.isNotEmpty) 'location': location,
+        if (address != null && address.isNotEmpty) 'address': address,
         if (estimatedResolution != null)
           'estimated_resolution': estimatedResolution,
         if (affectedStudentsCount != null)

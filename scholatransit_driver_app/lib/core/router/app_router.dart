@@ -18,30 +18,18 @@ import '../../features/students/screens/student_details_screen.dart';
 import '../../features/students/screens/qr_scanner_screen.dart';
 import '../../features/students/screens/simple_qr_scanner_screen.dart';
 import '../../features/students/screens/student_checkin_hub_screen.dart';
+import '../../features/checkin/screens/stop_checkin_screen.dart';
 import '../../features/notifications/screens/notifications_screen.dart';
-import '../../features/notifications/screens/alert_details_screen.dart';
 import '../../features/communication/screens/conversations_screen.dart';
 import '../../features/communication/screens/chat_screen.dart';
 import '../../features/profile/screens/driver_profile_screen.dart';
 import '../../features/profile/screens/edit_profile_screen.dart';
 import '../../features/settings/screens/settings_screen.dart';
 import '../../features/emergency/screens/emergency_screen.dart';
-import '../../features/emergency/screens/create_alert_screen.dart';
 import '../../features/map/screens/map_screen.dart';
-import '../../features/parent/screens/parent_dashboard_screen.dart';
-import '../../features/parent/screens/parent_tracking_screen.dart';
-import '../../features/parent/screens/parent_schedule_screen.dart';
-import '../../features/parent/screens/parent_messages_screen.dart';
-import '../../features/parent/screens/parent_emergency_screen.dart';
-import '../../features/parent/screens/parent_notifications_screen.dart';
-import '../../features/parent/screens/parent_profile_screen.dart';
 import '../widgets/simple_bottom_navigation.dart';
 import '../providers/auth_provider.dart';
-import '../providers/parent_auth_provider.dart';
 import '../../features/communication/screens/whatsapp_redirect_screen.dart';
-import '../../features/communication/screens/whatsapp_test_screen.dart';
-import '../../features/communication/screens/whatsapp_debug_screen.dart';
-import '../../features/communication/screens/contact_demo_screen.dart';
 
 /// Listenable that notifies when auth changes - triggers GoRouter redirect re-evaluation
 final _authRefreshNotifier = ValueNotifier<int>(0);
@@ -54,8 +42,7 @@ bool _isPublicPath(String path) {
       path.startsWith('/otp') ||
       path.startsWith('/forgot-password') ||
       path.startsWith('/reset-password') ||
-      path.startsWith('/change-password-prompt') ||
-      path.startsWith('/parent/');
+      path.startsWith('/change-password-prompt');
 }
 
 /// Driver app paths need auth - everything except public paths
@@ -81,34 +68,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       _authRefreshNotifier.value++;
     }
   });
-  ref.listen<ParentAuthState>(parentAuthProvider, (previous, next) {
-    if (previous != null && next.isAuthenticated && !previous.isAuthenticated) {
-      _authRefreshNotifier.value++;
-    }
-    if (previous == null && next.isAuthenticated && next.parent != null) {
-      _authRefreshNotifier.value++;
-    }
-  });
   return GoRouter(
     initialLocation: '/splash',
     refreshListenable: _authRefreshNotifier,
     redirect: (context, state) {
       final auth = ref.read(authProvider);
-      final parentAuth = ref.read(parentAuthProvider);
       final path = state.uri.path;
       // Skip splash when already authenticated - go straight to dashboard
       if (path == '/splash') {
         if (auth.isAuthenticated && auth.driver != null) return '/dashboard';
-        if (parentAuth.isAuthenticated && parentAuth.parent != null) {
-          return '/parent/dashboard';
-        }
       }
       // Session restored or auth finished after splash sent user to login
       if (path == '/login') {
         if (auth.isAuthenticated && auth.driver != null) return '/dashboard';
-        if (parentAuth.isAuthenticated && parentAuth.parent != null) {
-          return '/parent/dashboard';
-        }
       }
       if (_requiresDriverAuth(path) &&
           (!auth.isAuthenticated || auth.driver == null)) {
@@ -153,6 +125,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/change-password-prompt',
         name: 'change-password-prompt',
         builder: (context, state) => const ChangePasswordPromptScreen(),
+      ),
+
+      // Stop check-in: face scanning + the stop's roster. Full screen (outside
+      // the shell) so the camera gets the whole display.
+      GoRoute(
+        path: '/stop-check-in',
+        name: 'stop-check-in',
+        builder: (context, state) {
+          final authState = ref.watch(authProvider);
+          if (authState.isAuthenticated && authState.driver != null) {
+            return StopCheckinScreen(
+              sequence: int.tryParse(state.uri.queryParameters['sequence'] ?? ''),
+            );
+          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            context.go('/login');
+          });
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        },
       ),
 
       // Main app routes
@@ -410,26 +403,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             },
           ),
           GoRoute(
-            path: '/notifications/alert-details',
-            name: 'alert-details',
-            builder: (context, state) {
-              final authState = ref.watch(authProvider);
-
-              // Only allow drivers - block all other users
-              if (!authState.isAuthenticated || authState.driver == null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  context.go('/login');
-                });
-                return const Scaffold(
-                  body: Center(child: CircularProgressIndicator()),
-                );
-              }
-
-              final alertData = state.extra as Map<String, dynamic>;
-              return AlertDetailsScreen(alertData: alertData);
-            },
-          ),
-          GoRoute(
             path: '/conversations',
             name: 'conversations',
             builder: (context, state) {
@@ -493,60 +466,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             },
           ),
           GoRoute(
-            path: '/whatsapp-test',
-            name: 'whatsapp-test',
-            builder: (context, state) {
-              final authState = ref.watch(authProvider);
-
-              // Only allow drivers - block all other users
-              if (!authState.isAuthenticated || authState.driver == null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  context.go('/login');
-                });
-                return const Scaffold(
-                  body: Center(child: CircularProgressIndicator()),
-                );
-              }
-              return const WhatsAppTestScreen();
-            },
-          ),
-          GoRoute(
-            path: '/whatsapp-debug',
-            name: 'whatsapp-debug',
-            builder: (context, state) {
-              final authState = ref.watch(authProvider);
-
-              // Only allow drivers - block all other users
-              if (!authState.isAuthenticated || authState.driver == null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  context.go('/login');
-                });
-                return const Scaffold(
-                  body: Center(child: CircularProgressIndicator()),
-                );
-              }
-              return const WhatsAppDebugScreen();
-            },
-          ),
-          GoRoute(
-            path: '/contact-demo',
-            name: 'contact-demo',
-            builder: (context, state) {
-              final authState = ref.watch(authProvider);
-
-              // Only allow drivers - block all other users
-              if (!authState.isAuthenticated || authState.driver == null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  context.go('/login');
-                });
-                return const Scaffold(
-                  body: Center(child: CircularProgressIndicator()),
-                );
-              }
-              return const ContactDemoScreen();
-            },
-          ),
-          GoRoute(
             path: '/emergency',
             name: 'emergency',
             builder: (context, state) {
@@ -563,24 +482,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               return const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               );
-            },
-          ),
-          GoRoute(
-            path: '/emergency/create-alert',
-            name: 'create-alert',
-            builder: (context, state) {
-              final authState = ref.watch(authProvider);
-
-              // Only allow drivers - block all other users
-              if (!authState.isAuthenticated || authState.driver == null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  context.go('/login');
-                });
-                return const Scaffold(
-                  body: Center(child: CircularProgressIndicator()),
-                );
-              }
-              return const CreateAlertScreen();
             },
           ),
           GoRoute(
@@ -638,51 +539,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 body: Center(child: CircularProgressIndicator()),
               );
             },
+            routes: [
+              GoRoute(
+                path: 'change-password',
+                name: 'settings-change-password',
+                builder: (context, state) =>
+                    const ChangePasswordPromptScreen(fromSettings: true),
+              ),
+            ],
           ),
         ],
       ),
 
-      // Parent routes
-      ShellRoute(
-        builder: (context, state, child) => ParentMainShell(child: child),
-        routes: [
-          GoRoute(
-            path: '/parent/dashboard',
-            name: 'parent-dashboard',
-            builder: (context, state) => const ParentDashboardScreen(),
-          ),
-          GoRoute(
-            path: '/parent/tracking',
-            name: 'parent-tracking',
-            builder: (context, state) => const ParentTrackingScreen(),
-          ),
-          GoRoute(
-            path: '/parent/schedule',
-            name: 'parent-schedule',
-            builder: (context, state) => const ParentScheduleScreen(),
-          ),
-          GoRoute(
-            path: '/parent/messages',
-            name: 'parent-messages',
-            builder: (context, state) => const ParentMessagesScreen(),
-          ),
-          GoRoute(
-            path: '/parent/emergency',
-            name: 'parent-emergency',
-            builder: (context, state) => const ParentEmergencyScreen(),
-          ),
-          GoRoute(
-            path: '/parent/notifications',
-            name: 'parent-notifications',
-            builder: (context, state) => const ParentNotificationsScreen(),
-          ),
-          GoRoute(
-            path: '/parent/profile',
-            name: 'parent-profile',
-            builder: (context, state) => const ParentProfileScreen(),
-          ),
-        ],
-      ),
     ],
   );
 });
@@ -772,136 +640,6 @@ class MainShell extends ConsumerWidget {
         context.go('/conversations');
         break;
     }
-  }
-}
-
-class ParentMainShell extends ConsumerWidget {
-  final Widget child;
-
-  const ParentMainShell({super.key, required this.child});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      body: child,
-      bottomNavigationBar: ParentBottomNavigation(
-        currentIndex: _getCurrentIndex(context),
-        onTap: (index) => _onTap(context, index),
-      ),
-    );
-  }
-
-  int _getCurrentIndex(BuildContext context) {
-    final location = GoRouterState.of(context).uri.path;
-    if (location.startsWith('/parent/dashboard')) return 0;
-    if (location.startsWith('/parent/tracking')) return 1;
-    if (location.startsWith('/parent/schedule')) return 2;
-    if (location.startsWith('/parent/messages')) return 3;
-    if (location.startsWith('/parent/emergency')) return 4;
-    return 0;
-  }
-
-  void _onTap(BuildContext context, int index) {
-    switch (index) {
-      case 0:
-        context.go('/parent/dashboard');
-        break;
-      case 1:
-        context.go('/parent/tracking');
-        break;
-      case 2:
-        context.go('/parent/schedule');
-        break;
-      case 3:
-        context.go('/parent/messages');
-        break;
-      case 4:
-        context.go('/parent/emergency');
-        break;
-    }
-  }
-}
-
-class ParentBottomNavigation extends StatelessWidget {
-  final int currentIndex;
-  final Function(int) onTap;
-
-  const ParentBottomNavigation({
-    super.key,
-    required this.currentIndex,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 10,
-            offset: const Offset(0, -2),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _buildNavItem(context, 0, Icons.dashboard, 'Dashboard'),
-              _buildNavItem(context, 1, Icons.track_changes, 'Tracking'),
-              _buildNavItem(context, 2, Icons.schedule, 'Schedule'),
-              _buildNavItem(context, 3, Icons.chat, 'Messages'),
-              _buildNavItem(context, 4, Icons.emergency, 'Emergency'),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNavItem(
-    BuildContext context,
-    int index,
-    IconData icon,
-    String label,
-  ) {
-    final isSelected = currentIndex == index;
-
-    return GestureDetector(
-      onTap: () => onTap(index),
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFF0052CC).withValues(alpha: 0.1)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(8.r),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 20.w,
-              color: isSelected ? const Color(0xFF0052CC) : Colors.grey[600],
-            ),
-            SizedBox(height: 4.h),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 10.sp,
-                color: isSelected ? const Color(0xFF0052CC) : Colors.grey[600],
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 

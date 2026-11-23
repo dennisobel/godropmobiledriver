@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -178,9 +180,18 @@ class StorageService {
   /// Hive/JSON often deserialize as [Map<dynamic, dynamic>]; normalize for Dart typing.
   static Map<String, dynamic>? getUserProfile() {
     final raw = _box.get(AppConfig.userProfileKey);
-    if (raw == null) return null;
-    if (raw is Map) return Map<String, dynamic>.from(raw);
-    return null;
+    if (raw is! Map) return null;
+    // A shallow copy leaves nested maps (profile_data, driver_info, ...) typed
+    // Map<dynamic, dynamic>, which breaks typed casts further down. The cached
+    // profile now seeds the signed-in state on every cold start, so normalise
+    // all levels via a JSON round trip.
+    try {
+      final normalised = jsonDecode(jsonEncode(raw));
+      if (normalised is Map<String, dynamic>) return normalised;
+    } catch (_) {
+      // Holds something JSON cannot encode; fall through to a shallow copy.
+    }
+    return Map<String, dynamic>.from(raw);
   }
 
   static Future<void> clearUserProfile() async {

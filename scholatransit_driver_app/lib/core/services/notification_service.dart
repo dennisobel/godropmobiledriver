@@ -1,11 +1,12 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:timezone/timezone.dart' as tz;
 import '../config/app_config.dart';
 import '../services/api_service.dart';
-import 'push_notification_service.dart';
 import 'firebase_notification_service.dart';
+import 'chat_navigation.dart';
 import 'navigation_service.dart';
 
 class NotificationService {
@@ -60,6 +61,11 @@ class NotificationService {
   }
 
   static void _onNotificationTapped(NotificationResponse response) {
+    final chatId = ChatNavigation.chatIdFrom(payload: response.payload);
+    if (chatId != null) {
+      unawaited(ChatNavigation.openChat(chatId));
+      return;
+    }
     print('Notification tapped: ${response.payload}');
     
     // Navigate to notifications screen to view details
@@ -208,7 +214,6 @@ class NotificationService {
   }
 
   static Future<String?> getFCMToken() async {
-    // Try Firebase first, fallback to OneSignal
     try {
       if (FirebaseNotificationService.isInitialized) {
         return await FirebaseNotificationService.getToken();
@@ -216,13 +221,7 @@ class NotificationService {
     } catch (e) {
       print('⚠️ Failed to get FCM token: $e');
     }
-    
-    // Fallback to OneSignal
-    try {
-      return await PushNotificationService.getDeviceToken();
-    } catch (e) {
-      return null;
-    }
+    return null;
   }
 
   static Future<void> subscribeToTopic(String topic) async {
@@ -230,7 +229,6 @@ class NotificationService {
     if (FirebaseNotificationService.isInitialized) {
       await FirebaseNotificationService.subscribeToTopic(topic);
     }
-    // OneSignal topic subscription can be added here if needed
   }
 
   static Future<void> unsubscribeFromTopic(String topic) async {
@@ -238,7 +236,6 @@ class NotificationService {
     if (FirebaseNotificationService.isInitialized) {
       await FirebaseNotificationService.unsubscribeFromTopic(topic);
     }
-    // OneSignal topic unsubscription can be added here if needed
   }
 
   /// Show notification for a new message

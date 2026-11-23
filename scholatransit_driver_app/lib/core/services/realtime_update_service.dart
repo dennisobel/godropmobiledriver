@@ -2,6 +2,8 @@ import 'dart:async';
 import '../models/conversation_model.dart';
 import '../models/message_model.dart';
 import 'communication_service.dart';
+import 'communication_socket.dart';
+import 'storage_service.dart';
 import 'api_service.dart';
 import 'notification_service.dart';
 import '../config/app_config.dart';
@@ -16,13 +18,14 @@ class RealtimeUpdateService {
       {}; // Track last message ID per chat
   static final Map<int, DateTime> _lastCheckTimes =
       {}; // Track last check time per chat
-  static final Map<int, Map<int, bool>> _messageReadStatus =
-      {}; // Track read status per message per chat
   static int? _currentChatId; // Currently open chat
   static final Map<int, String> _chatNames =
       {}; // Cache chat names for notifications
   static final Set<int> _notifiedMessageIds =
       {}; // Track which messages we've notified about
+  static StreamSubscription<CommunicationEvent>? _socketSub;
+  static Timer? _listRefreshDebounce;
+  static int _tick = 0;
 
   // Callbacks
   static Function(List<Message>)? onNewMessages;
@@ -42,6 +45,9 @@ class RealtimeUpdateService {
   // for as long as the app stayed open. 20s keeps it near-real-time while
   // using a sane share of the budget.
   static const Duration _pollInterval = Duration(seconds: 20);
+
+  // While the live socket is up, REST polling is only a safety net: every Nth tick.
+  static const int _liveSafetyTickEvery = 4;
 
   /// Start polling for updates
   static void startPolling({
@@ -86,6 +92,11 @@ class RealtimeUpdateService {
       '✅ RealtimeUpdateService: Starting background polling (interval: ${_pollInterval.inSeconds}s)',
     );
 
+    // Live feed: the server pushes an event when something changes, so the periodic poll
+    // below only has to be a safety net while the socket is up.
+    CommunicationSocket.instance.start();
+    _socketSub ??= CommunicationSocket.instance.events.listen(_onSocketEvent);
+
     // Start immediate check
     _performUpdate();
 
@@ -110,9 +121,63 @@ class RealtimeUpdateService {
         return;
       }
 
+      // The socket tells us when something changed; poll only as a safety net while it is up.
+      if (CommunicationSocket.instance.isLive && ++_tick % _liveSafetyTickEvery != 0) {
+        return;
+      }
+
       // Silent background update - no logging
       _performUpdate();
     });
+  }
+
+  /// Whether this chat is the one on screen right now.
+  static bool isChatOpen(int chatId) => _currentChatId == chatId;
+
+  /// Re-fetch the chat list at most once every couple of seconds, however many events arrive.
+  static void _scheduleListRefresh() {
+    if (_listRefreshDebounce?.isActive ?? false) return;
+    _listRefreshDebounce = Timer(const Duration(seconds: 2), () {
+      unawaited(_checkChatListUpdates());
+    });
+  }
+
+  static Future<void> _onSocketEvent(CommunicationEvent event) async {
+    switch (event.type) {
+      case CommunicationEventType.unreadCount:
+        onUnreadCountUpdated?.call(event.unreadCount ?? 0);
+        break;
+      case CommunicationEventType.chatUpdated:
+        _scheduleListRefresh();
+        break;
+      case CommunicationEventType.messageCreated:
+        final chatId = event.chatId;
+        if (chatId == null) return;
+        if (_activeChatIds.contains(chatId) && _lastMessageIds.containsKey(chatId)) {
+          await _pollChat(chatId); // fetches what is new and tells the open screen
+        } else {
+          await _notifyFromSocket(chatId, event.message);
+        }
+        _scheduleListRefresh();
+        break;
+    }
+  }
+
+  /// A message arrived in a chat we are not tracking: show it, unless it is ours.
+  static Future<void> _notifyFromSocket(int chatId, Map<String, dynamic>? raw) async {
+    if (raw == null) return;
+    try {
+      final message = Message.fromJson(raw);
+      if (message.senderId == _myUserId()) return;
+      await _showNotificationsForNewMessages(chatId, [message]);
+    } catch (e) {
+      print('⚠️ RealtimeUpdateService: could not read socket message: $e');
+    }
+  }
+
+  static int? _myUserId() {
+    final id = StorageService.getUserProfile()?['id'];
+    return id is num ? id.toInt() : null;
   }
 
   /// Stop polling for updates
@@ -123,6 +188,11 @@ class RealtimeUpdateService {
 
     _updateTimer?.cancel();
     _updateTimer = null;
+    _listRefreshDebounce?.cancel();
+    _socketSub?.cancel();
+    _socketSub = null;
+    CommunicationSocket.instance.stop();
+    _tick = 0;
     _isPolling = false;
     _activeChatIds.clear();
     _lastMessageIds.clear();
@@ -143,7 +213,6 @@ class RealtimeUpdateService {
     _activeChatIds.remove(chatId);
     _lastMessageIds.remove(chatId);
     _lastCheckTimes.remove(chatId);
-    _messageReadStatus.remove(chatId);
     if (_currentChatId == chatId) {
       _currentChatId = null;
     }
@@ -174,21 +243,6 @@ class RealtimeUpdateService {
     );
   }
 
-  /// Initialize read status tracking for all messages in a chat
-  static void initializeChatReadStatus(int chatId, List<Message> messages) {
-    if (!_messageReadStatus.containsKey(chatId)) {
-      _messageReadStatus[chatId] = {};
-    }
-
-    for (final message in messages) {
-      _messageReadStatus[chatId]![message.id] = message.isRead;
-    }
-
-    print(
-      '📱 RealtimeUpdateService: Initialized read status tracking for ${messages.length} messages in chat $chatId',
-    );
-  }
-
   /// Perform update check (runs silently in background)
   static Future<void> _performUpdate() async {
     if (!_isPolling) {
@@ -214,148 +268,64 @@ class RealtimeUpdateService {
   /// Check for new messages in active chats
   static Future<void> _checkForNewMessages() async {
     if (_activeChatIds.isEmpty) return;
-
     for (final chatId in _activeChatIds.toList()) {
-      try {
-        final response = await CommunicationService.getChatMessages(
-          chatId: chatId,
-        );
-
-        if (response.success && response.data != null) {
-          List<dynamic> messagesData;
-
-          // Handle different response formats
-          if (response.data is List) {
-            messagesData = response.data as List;
-          } else if (response.data is Map<String, dynamic>) {
-            final data = response.data as Map<String, dynamic>;
-            if (data.containsKey('results')) {
-              messagesData = data['results'] as List? ?? [];
-            } else if (data.containsKey('data')) {
-              messagesData = data['data'] as List? ?? [];
-            } else if (data.containsKey('messages')) {
-              messagesData = data['messages'] as List? ?? [];
-            } else {
-              messagesData = [];
-            }
-          } else {
-            messagesData = [];
-          }
-
-          // Parse messages
-          final messages = messagesData
-              .whereType<Map<String, dynamic>>()
-              .map(
-                (msgJson) => Message.fromJson(msgJson),
-              )
-              .toList();
-
-          // Sort by timestamp
-          messages.sort((a, b) => a.timestamp.compareTo(b.timestamp));
-
-          // Check for new messages
-          final lastMessageId = _lastMessageIds[chatId];
-          if (messages.isNotEmpty) {
-            final latestMessageId = messages.last.id;
-
-            // If this is the first check, just initialize
-            if (lastMessageId == null) {
-              _lastMessageIds[chatId] = latestMessageId;
-              _lastCheckTimes[chatId] = DateTime.now();
-              continue;
-            }
-
-            // Check if there are new messages
-            if (latestMessageId > lastMessageId) {
-              final newMessages = messages
-                  .where((msg) => msg.id > lastMessageId)
-                  .toList();
-
-              if (newMessages.isNotEmpty) {
-                print(
-                  '📨 RealtimeUpdateService: Found ${newMessages.length} new messages in chat $chatId',
-                );
-                _lastMessageIds[chatId] = latestMessageId;
-
-                // Update read status tracking for new messages
-                _updateReadStatusTracking(chatId, newMessages);
-
-                // Show notifications for new messages (only if chat is not currently open)
-                _showNotificationsForNewMessages(chatId, newMessages);
-
-                // Notify callbacks
-                if (onNewMessages != null) {
-                  onNewMessages!(newMessages);
-                }
-                if (onChatMessagesUpdated != null) {
-                  onChatMessagesUpdated!(chatId, newMessages);
-                }
-              }
-            }
-
-            // Update read status for all messages (check for read status changes)
-            _updateReadStatus(chatId, messages);
-          }
-        }
-      } catch (e) {
-        print(
-          '❌ RealtimeUpdateService: Error checking messages for chat $chatId: $e',
-        );
-      }
+      await _pollChat(chatId);
     }
   }
 
-  /// Update read status tracking for new messages
-  static void _updateReadStatusTracking(int chatId, List<Message> messages) {
-    if (!_messageReadStatus.containsKey(chatId)) {
-      _messageReadStatus[chatId] = {};
-    }
-
-    for (final message in messages) {
-      _messageReadStatus[chatId]![message.id] = message.isRead;
-    }
-  }
-
-  /// Update read status for messages and notify if changed
-  static void _updateReadStatus(int chatId, List<Message> messages) {
-    // Initialize read status map if needed
-    if (!_messageReadStatus.containsKey(chatId)) {
-      _messageReadStatus[chatId] = {};
-      // Initialize with current messages
-      for (final message in messages) {
-        _messageReadStatus[chatId]![message.id] = message.isRead;
-      }
-      return;
-    }
-
-    final readStatusMap = _messageReadStatus[chatId]!;
-    final messagesWithChangedStatus = <Message>[];
-
-    // Check for read status changes
-    for (final message in messages) {
-      final previousReadStatus = readStatusMap[message.id];
-      final currentReadStatus = message.isRead;
-
-      // If read status changed (from unread to read)
-      if (previousReadStatus != null &&
-          previousReadStatus != currentReadStatus &&
-          currentReadStatus == true) {
-        print(
-          '📖 RealtimeUpdateService: Message ${message.id} in chat $chatId marked as read',
-        );
-        messagesWithChangedStatus.add(message);
-      }
-
-      // Update tracking
-      readStatusMap[message.id] = currentReadStatus;
-    }
-
-    // Notify if any read status changed
-    if (messagesWithChangedStatus.isNotEmpty && onChatMessagesUpdated != null) {
-      print(
-        '📖 RealtimeUpdateService: Notifying ${messagesWithChangedStatus.length} messages with read status updates',
+  /// One request for one chat: only the messages after the last one we know of.
+  static Future<void> _pollChat(int chatId) async {
+    try {
+      final lastMessageId = _lastMessageIds[chatId];
+      final response = await CommunicationService.getChatMessages(
+        chatId: chatId,
+        after: lastMessageId,
       );
-      onChatMessagesUpdated!(chatId, messagesWithChangedStatus);
+      if (!response.success || response.data == null) return;
+
+      List<dynamic> messagesData;
+      if (response.data is List) {
+        messagesData = response.data as List;
+      } else if (response.data is Map<String, dynamic>) {
+        final data = response.data as Map<String, dynamic>;
+        messagesData = (data['results'] ?? data['data'] ?? data['messages']) as List? ?? [];
+      } else {
+        messagesData = [];
+      }
+
+      final messages = messagesData
+          .whereType<Map<String, dynamic>>()
+          .map(Message.fromJson)
+          .toList()
+        ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      if (messages.isEmpty) return;
+
+      final latestMessageId = messages.last.id;
+
+      // First look at this chat: just remember where it stands.
+      if (lastMessageId == null) {
+        _lastMessageIds[chatId] = latestMessageId;
+        _lastCheckTimes[chatId] = DateTime.now();
+        return;
+      }
+
+      final newMessages = messages.where((msg) => msg.id > lastMessageId).toList();
+      if (newMessages.isEmpty) return;
+
+      print('📨 RealtimeUpdateService: ${newMessages.length} new message(s) in chat $chatId');
+      _lastMessageIds[chatId] = latestMessageId;
+
+      // Notify for what others sent (only if the chat is not currently open)
+      final mine = _myUserId();
+      final fromOthers = newMessages.where((m) => m.senderId != mine).toList();
+      if (fromOthers.isNotEmpty) {
+        unawaited(_showNotificationsForNewMessages(chatId, fromOthers));
+      }
+
+      onNewMessages?.call(newMessages);
+      onChatMessagesUpdated?.call(chatId, newMessages);
+    } catch (e) {
+      print('❌ RealtimeUpdateService: Error checking messages for chat $chatId: $e');
     }
   }
 
@@ -391,16 +361,15 @@ class RealtimeUpdateService {
             )
             .toList();
 
-        // Sort chats: pinned first, then by last message time
-        chatsList.sort((a, b) {
-          if (a.isPinned && !b.isPinned) return -1;
-          if (!a.isPinned && b.isPinned) return 1;
-          return b.id.compareTo(a.id);
-        });
+        // Pinned first; otherwise keep the server's order (most recent activity first).
+        final ordered = [
+          ...chatsList.where((c) => c.isPinned),
+          ...chatsList.where((c) => !c.isPinned),
+        ];
 
         // Always update chat list if callback is set (silent background update)
         if (onChatListUpdated != null) {
-          onChatListUpdated!(chatsList);
+          onChatListUpdated!(ordered);
         }
       }
       // Silently ignore errors in background refresh

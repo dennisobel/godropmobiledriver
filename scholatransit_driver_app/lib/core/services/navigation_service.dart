@@ -15,7 +15,7 @@ class NavigationService {
     if (_router != null) {
       try {
         // GoRouter's go method on the instance
-        _router!.go(location);
+        _router!.go(location, extra: extra);
         print('✅ NavigationService: Navigated to $location');
       } catch (e) {
         print('❌ NavigationService: Failed to navigate to $location: $e');
@@ -25,13 +25,17 @@ class NavigationService {
     }
   }
 
-  /// Push a route using GoRouter
-  /// Note: Push requires context, so this will only work if router is set
-  /// and we can get context from it. For now, use go() for navigation.
+  /// Push a route on top of the current screen, so Back returns to it.
   static void push(String location, {Object? extra}) {
-    print('⚠️ NavigationService: push() requires context. Use go() instead or ensure router is available.');
-    // For push operations, we'd need context, which isn't available in static methods
-    // Consider using go() instead, or implement a callback mechanism
-    go(location);
+    final router = _router;
+    if (router == null) {
+      print('⚠️ NavigationService: Router not available for navigation to $location');
+      return;
+    }
+    try {
+      router.push(location, extra: extra);
+    } catch (e) {
+      print('❌ NavigationService: Failed to push $location: $e');
+    }
   }
 }

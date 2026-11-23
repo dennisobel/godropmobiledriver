@@ -3,14 +3,65 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/providers/auth_provider.dart';
+import '../../../core/providers/school_contacts_provider.dart';
+import '../../../core/services/api_service.dart';
+import '../../../core/services/contact_actions.dart';
+import '../../../core/services/whatsapp_service.dart';
 
-class SettingsScreen extends ConsumerWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  /// Server-side push preference (NotificationPreference.push_enabled);
+  /// null until loaded.
+  bool? _pushEnabled;
+  bool _savingPush = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPushPreference();
+  }
+
+  Future<void> _loadPushPreference() async {
+    final response = await ApiService.get<Map<String, dynamic>>(
+      AppConfig.notificationPreferencesEndpoint,
+    );
+    if (!mounted) return;
+    if (response.success && response.data != null) {
+      setState(() => _pushEnabled = response.data!['push_enabled'] != false);
+    }
+  }
+
+  Future<void> _setPushEnabled(bool value) async {
+    final previous = _pushEnabled;
+    setState(() {
+      _pushEnabled = value;
+      _savingPush = true;
+    });
+    final response = await ApiService.patch<Map<String, dynamic>>(
+      AppConfig.notificationPreferencesEndpoint,
+      data: {'push_enabled': value},
+    );
+    if (!mounted) return;
+    setState(() => _savingPush = false);
+    if (!response.success) {
+      setState(() => _pushEnabled = previous);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(response.error ?? 'Could not save your notification setting')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
 
     return Scaffold(
@@ -20,9 +71,14 @@ class SettingsScreen extends ConsumerWidget {
           children: [
             // Header with Title
             Padding(
-              padding: EdgeInsets.fromLTRB(24.w, 20.h, 24.w, 0),
+              padding: EdgeInsets.fromLTRB(8.w, 12.h, 24.w, 0),
               child: Row(
                 children: [
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () =>
+                        context.canPop() ? context.pop() : context.go('/profile'),
+                  ),
                   Text(
                     'Settings',
                     style: GoogleFonts.poppins(
@@ -42,60 +98,62 @@ class SettingsScreen extends ConsumerWidget {
               padding: EdgeInsets.symmetric(horizontal: 24.w),
               child: Row(
                 children: [
-                  GestureDetector(
-                    onTap: () => context.go('/profile'),
-                    child: Row(
-                      children: [
-                        // Profile Picture
-                        Container(
-                          width: 60.w,
-                          height: 60.w,
-                          decoration: BoxDecoration(
-                            color: Colors.grey[300],
-                            shape: BoxShape.circle,
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => context.go('/profile'),
+                      child: Row(
+                        children: [
+                          // Profile Picture
+                          Container(
+                            width: 60.w,
+                            height: 60.w,
+                            decoration: BoxDecoration(
+                              color: Colors.grey[300],
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.person,
+                              color: Colors.grey[600],
+                              size: 30.w,
+                            ),
                           ),
-                          child: Icon(
-                            Icons.person,
-                            color: Colors.grey[600],
-                            size: 30.w,
+                          SizedBox(width: 16.w),
+                          // Welcome Message
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Welcome',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 14.sp,
+                                    color: Colors.grey[600],
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                                SizedBox(height: 2.h),
+                                Text(
+                                  authState.driver?.fullName ?? 'Driver',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 18.sp,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.black,
+                                  ),
+                                ),
+                                SizedBox(height: 2.h),
+                                Text(
+                                  'Tap to view full profile',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 12.sp,
+                                    color: Colors.blue,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        SizedBox(width: 16.w),
-                        // Welcome Message
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Welcome',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 14.sp,
-                                  color: Colors.grey[600],
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                              SizedBox(height: 2.h),
-                              Text(
-                                authState.driver?.fullName ?? 'Mr. John Doe',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 18.sp,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.black,
-                                ),
-                              ),
-                              SizedBox(height: 2.h),
-                              Text(
-                                'Tap to view full profile',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12.sp,
-                                  color: Colors.blue,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
 
@@ -126,7 +184,7 @@ class SettingsScreen extends ConsumerWidget {
 
             // Settings Menu
             Expanded(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: EdgeInsets.symmetric(horizontal: 24.w),
                 child: Column(
                   children: [
@@ -145,20 +203,16 @@ class SettingsScreen extends ConsumerWidget {
                     _SettingsMenuItem(
                       icon: Icons.lock_outline,
                       title: 'Change Password',
-                      onTap: () {
-                        // TODO: Navigate to change password
-                      },
+                      onTap: () => context.push('/settings/change-password'),
                     ),
 
                     SizedBox(height: 16.h),
 
-                    // FAQs
+                    // Contact the school's office / transport desk
                     _SettingsMenuItem(
-                      icon: Icons.help_outline,
-                      title: 'FAQs',
-                      onTap: () {
-                        // TODO: Navigate to FAQs
-                      },
+                      icon: Icons.support_agent,
+                      title: 'Contact Your School',
+                      onTap: () => _showSchoolContacts(context),
                     ),
 
                     SizedBox(height: 16.h),
@@ -167,10 +221,18 @@ class SettingsScreen extends ConsumerWidget {
                     _SettingsMenuItemWithToggle(
                       icon: Icons.notifications_outlined,
                       title: 'Push Notification',
-                      value: true,
-                      onChanged: (value) {
-                        // TODO: Update notification settings
-                      },
+                      value: _pushEnabled ?? true,
+                      onChanged: _pushEnabled == null || _savingPush
+                          ? null
+                          : _setPushEnabled,
+                    ),
+
+                    SizedBox(height: 16.h),
+
+                    _SettingsMenuItem(
+                      icon: Icons.info_outline,
+                      title: 'About Go Drop',
+                      onTap: () => _showAboutDialog(context),
                     ),
                   ],
                 ),
@@ -181,7 +243,7 @@ class SettingsScreen extends ConsumerWidget {
             Padding(
               padding: EdgeInsets.fromLTRB(
                 24.w,
-                0,
+                16.h,
                 24.w,
                 AppTheme.bottomNavClearance + 32.h,
               ),
@@ -194,7 +256,7 @@ class SettingsScreen extends ConsumerWidget {
                 child: Column(
                   children: [
                     Text(
-                      'If you have any other query you can reach out to us.',
+                      'If you have any other query you can reach your school\'s transport office.',
                       style: GoogleFonts.poppins(
                         fontSize: 14.sp,
                         color: Colors.grey[700],
@@ -204,11 +266,9 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     SizedBox(height: 12.h),
                     GestureDetector(
-                      onTap: () {
-                        // TODO: Open WhatsApp
-                      },
+                      onTap: () => _showSchoolContacts(context),
                       child: Text(
-                        'WhatsApp Us',
+                        'Contact your school',
                         style: GoogleFonts.poppins(
                           fontSize: 14.sp,
                           color: Colors.blue,
@@ -223,6 +283,94 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// The school's office / transport-desk numbers, managed by the school in
+  /// the backoffice (Emergency Alerts › Contacts).
+  void _showSchoolContacts(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+      ),
+      builder: (sheetContext) => Consumer(
+        builder: (context, ref, _) {
+          final contactsAsync = ref.watch(schoolContactsProvider);
+          final desk = (contactsAsync.valueOrNull ?? const <SchoolContact>[])
+              .where((c) => c.isSchoolDesk)
+              .toList();
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20.w, 20.h, 20.w, 12.h),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Contact your school',
+                    style: GoogleFonts.poppins(
+                      fontSize: 18.sp,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(height: 12.h),
+                  if (contactsAsync.isLoading)
+                    const Center(child: CircularProgressIndicator())
+                  else if (desk.isEmpty)
+                    Text(
+                      'Your school hasn\'t added an office or transport number yet. '
+                      'Ask your transport coordinator to add one under Emergency Alerts › Contacts.',
+                      style: GoogleFonts.poppins(fontSize: 14.sp, color: Colors.grey[700]),
+                    )
+                  else
+                    ...desk.map(
+                      (contact) => ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(contact.name, style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
+                        subtitle: Text(
+                          [contact.role, contact.phoneNumber, if (contact.availability != null) contact.availability!]
+                              .where((s) => s.isNotEmpty)
+                              .join(' · '),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Call',
+                              icon: const Icon(Icons.phone, color: Colors.green),
+                              onPressed: () => ContactActions.call(
+                                context,
+                                contact.phoneNumber,
+                                contactName: contact.name,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'WhatsApp',
+                              icon: const Icon(Icons.chat, color: Color(0xFF25D366)),
+                              onPressed: () async {
+                                final ok = await WhatsAppService.launchWhatsApp(
+                                  phoneNumber: contact.phoneNumber,
+                                  contactName: contact.name,
+                                );
+                                if (!ok && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Could not open WhatsApp')),
+                                  );
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -404,5 +552,3 @@ class _SettingsMenuItemWithToggle extends StatelessWidget {
     );
   }
 }
-
-

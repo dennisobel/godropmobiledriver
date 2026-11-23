@@ -5,6 +5,9 @@ import 'package:go_router/go_router.dart';
 import '../../../core/models/student_model.dart';
 import '../../../core/providers/trip_provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/services/contact_actions.dart';
+import '../../../core/services/communication_service.dart';
+import '../../../core/models/conversation_model.dart';
 
 class StudentDetailsScreen extends ConsumerWidget {
   final int studentId;
@@ -403,24 +406,15 @@ class StudentDetailsScreen extends ConsumerWidget {
   }
 
   void _makePhoneCall(BuildContext context, String phoneNumber) {
-    // TODO: Implement phone call functionality
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Calling $phoneNumber...')));
+    ContactActions.call(context, phoneNumber, contactName: 'Parent/Guardian');
   }
 
   void _sendEmail(BuildContext context, String email) {
-    // TODO: Implement email functionality
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Opening email to $email...')));
+    ContactActions.email(context, email, subject: 'GoDrop');
   }
 
   void _openInMaps(BuildContext context, double latitude, double longitude) {
-    // TODO: Implement maps functionality
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Opening maps at $latitude, $longitude...')),
-    );
+    ContactActions.openMap(context, latitude, longitude);
   }
 }
 
@@ -533,12 +527,7 @@ class _QuickActionsSection extends StatelessWidget {
                   icon: Icons.message_outlined,
                   label: 'Message',
                   color: AppTheme.primaryColor,
-                  onTap: () {
-                    // TODO: Implement messaging
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Opening message...')),
-                    );
-                  },
+                  onTap: () => _openParentChat(context),
                 ),
               ),
               SizedBox(width: 12.w),
@@ -548,8 +537,10 @@ class _QuickActionsSection extends StatelessWidget {
                   label: 'Call',
                   color: AppTheme.successColor,
                   onTap: () {
-                    if (student.parentPhone != null) {
+                    if (student.parentPhone?.isNotEmpty == true) {
                       _makePhoneCall(context, student.parentPhone!);
+                    } else {
+                      _missing(context, 'No phone number on file');
                     }
                   },
                 ),
@@ -567,6 +558,8 @@ class _QuickActionsSection extends StatelessWidget {
                         student.latitude!,
                         student.longitude!,
                       );
+                    } else {
+                      _missing(context, 'No home location on file');
                     }
                   },
                 ),
@@ -579,15 +572,30 @@ class _QuickActionsSection extends StatelessWidget {
   }
 
   void _makePhoneCall(BuildContext context, String phoneNumber) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Calling $phoneNumber...')));
+    ContactActions.call(context, phoneNumber, contactName: 'Parent/Guardian');
   }
 
   void _openInMaps(BuildContext context, double latitude, double longitude) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Opening maps at $latitude, $longitude...')),
-    );
+    ContactActions.openMap(context, latitude, longitude);
+  }
+
+  void _missing(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Opens (or creates) the in-app chat with this student's parent.
+  Future<void> _openParentChat(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final response = await CommunicationService.createDriverParentChat(studentId: student.id);
+    if (!context.mounted) return;
+    if (!response.success || response.data == null) {
+      messenger.showSnackBar(SnackBar(
+        content: Text(response.error ?? 'Could not open a chat with this parent'),
+      ));
+      return;
+    }
+    final conversation = Conversation.fromJson(response.data!);
+    context.push('/conversations/chat/${conversation.id}', extra: {'conversation': conversation});
   }
 }
 
