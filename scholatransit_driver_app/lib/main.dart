@@ -14,6 +14,7 @@ import 'core/providers/trip_provider.dart';
 import 'core/services/storage_service.dart';
 import 'core/services/api_service.dart';
 import 'core/services/app_startup.dart';
+import 'core/app_guard.dart';
 import 'core/services/firebase_notification_service.dart';
 import 'core/services/navigation_service.dart';
 import 'core/services/vehicle_movement_simulator.dart';
@@ -21,7 +22,7 @@ import 'core/services/background_location_service.dart';
 import 'core/services/location_service_resolver.dart';
 import 'core/widgets/system_back_button_handler.dart';
 
-void main() async {
+void main() => runGuarded(() async {
   final sinceMain = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -38,7 +39,7 @@ void main() async {
 
   runApp(const ProviderScope(child: GoDropApp()));
   AppStartup.begin(sinceMain);
-}
+});
 
 class GoDropApp extends ConsumerStatefulWidget {
   const GoDropApp({super.key});
