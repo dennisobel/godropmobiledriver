@@ -64,7 +64,7 @@ class ETAInfo {
   String get formattedDepartureTime {
     if (estimatedDepartureFromDestination == null) return 'Not calculated';
 
-    final departure = estimatedDepartureFromDestination!;
+    final departure = estimatedDepartureFromDestination!.toLocal();
     final hour = departure.hour.toString().padLeft(2, '0');
     final minute = departure.minute.toString().padLeft(2, '0');
     return '$hour:$minute';

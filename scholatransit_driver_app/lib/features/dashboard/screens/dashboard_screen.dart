@@ -13,6 +13,7 @@ import '../../../core/widgets/notification_badge.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/services/location_service_resolver.dart';
 import '../../../core/theme/app_theme.dart';
+import '../widgets/trip_hero_card.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -266,6 +267,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final tripState = ref.watch(tripProvider);
     final routeState = ref.watch(routeProvider);
 
+    final vehicles = _getAssignedVehicles(
+      tripState.trips,
+      routeState.assignments,
+      routeState.vehicles,
+      profileRawData: authState.profileRawData,
+    );
+
     // Listen for auth changes - only reset on logout (initState handles initial load)
     ref.listen<AuthState>(authProvider, (previous, next) {
       if (previous != null && !next.isAuthenticated && previous.isAuthenticated) {
@@ -339,22 +347,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ],
         ),
       ),
-      body: Stack(
-        children: [
-          RefreshIndicator(
+      body: RefreshIndicator(
             onRefresh: () async {
               if (_isRefreshing) return;
-              if (!mounted) return;
-              setState(() => _isRefreshing = true);
+              _isRefreshing = true;
               try {
-                // Refresh driver profile to get latest data (overlay shows "Refreshing..." below)
                 await ref.read(authProvider.notifier).loadDriverProfile();
                 if (!mounted) return;
                 await ref.read(tripProvider.notifier).loadActiveTrips();
                 if (!mounted) return;
                 await ref.read(routeProvider.notifier).loadDriverAssignments();
               } finally {
-                if (mounted) setState(() => _isRefreshing = false);
+                _isRefreshing = false;
               }
             },
             child: SingleChildScrollView(
@@ -401,29 +405,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ),
               ),
 
-              // Current Trip Banner
-              Container(
-                width: double.infinity,
-                margin: EdgeInsets.symmetric(horizontal: 20.w),
-                padding: EdgeInsets.all(24.w),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0052CC),
-                  borderRadius: BorderRadius.circular(16.r),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF0052CC).withValues(alpha: 0.3),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: tripState.trips.where((trip) => trip.isActive).isNotEmpty
-                    ? _ActiveTripBanner(
-                        activeTrip: tripState.trips
-                            .where((trip) => trip.isActive)
-                            .first,
-                      )
-                    : _NoActiveTripBanner(),
+              // The trip running now, or the next one.
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20.w),
+                child: const TripHeroCard(),
               ),
 
               SizedBox(height: 24.h),
@@ -552,22 +537,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                     ),
                     SizedBox(height: 16.h),
-                    if (_getAssignedVehicles(
-                          tripState.trips,
-                          routeState.assignments,
-                          routeState.vehicles,
-                          profileRawData: authState.profileRawData,
-                        ).isNotEmpty)
+                    if (vehicles.isNotEmpty)
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           children: [
-                            ..._getAssignedVehicles(
-                                  tripState.trips,
-                                  routeState.assignments,
-                                  routeState.vehicles,
-                                  profileRawData: authState.profileRawData,
-                                )
+                            ...vehicles
                                     .take(5)
                                     .map(
                                   (vehicle) => Padding(
@@ -647,8 +622,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       children: [
                         Expanded(
                           child: _QuickActionCard(
-                            icon: Icons.directions_bus,
-                            label: 'Start Trip',
+                            icon: Icons.calendar_month,
+                            label: 'Schedule',
                             onTap: () => context.go('/trips'),
                           ),
                         ),
@@ -682,57 +657,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ),
             ),
           ),
-          if (_isRefreshing)
-            Positioned.fill(
-              child: Container(
-                color: Colors.black26,
-                child: Center(
-                  child: Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 24.w,
-                      vertical: 16.h,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12.r),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 32.w,
-                          height: 32.h,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              const Color(0xFF0052CC),
-                            ),
-                          ),
-                        ),
-                        SizedBox(height: 12.h),
-                        Text(
-                          'Refreshing...',
-                          style: GoogleFonts.poppins(
-                            fontSize: 14.sp,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.black87,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
       // The "go to map" FAB lives in MainShell as the persistent bottom-nav
       // center button (replacing the old Map tab); the schedule page (Trips
       // tab) is already the way to start a trip, so this page has no FAB.
@@ -886,104 +810,6 @@ class _QuickActionCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _ActiveTripBanner extends StatelessWidget {
-  final dynamic activeTrip;
-
-  const _ActiveTripBanner({required this.activeTrip});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Current Trip',
-                style: GoogleFonts.poppins(
-                  fontSize: 14.sp,
-                  color: Colors.white.withValues(alpha: 0.8),
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-              SizedBox(height: 4.h),
-              Text(
-                activeTrip.routeName ?? 'Route ${activeTrip.routeId ?? 'N/A'}',
-                style: GoogleFonts.poppins(
-                  fontSize: 16.sp,
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Container(
-          width: 80.w,
-          height: 60.h,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8.r),
-          ),
-          child: const Icon(
-            Icons.directions_bus,
-            color: Colors.white,
-            size: 32,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _NoActiveTripBanner extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'No Active Trip',
-                style: GoogleFonts.poppins(
-                  fontSize: 16.sp,
-                  color: Colors.white.withValues(alpha: 0.8),
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-              SizedBox(height: 4.h),
-              Text(
-                'Start a new trip to begin tracking',
-                style: GoogleFonts.poppins(
-                  fontSize: 18.sp,
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Container(
-          width: 80.w,
-          height: 60.h,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8.r),
-          ),
-          child: const Icon(
-            Icons.directions_bus_outlined,
-            color: Colors.white,
-            size: 32,
-          ),
-        ),
-      ],
     );
   }
 }

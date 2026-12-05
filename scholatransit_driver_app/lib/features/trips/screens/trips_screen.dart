@@ -8,7 +8,33 @@ import '../../../core/providers/auth_provider.dart';
 import '../../../core/models/trip_model.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/time_format.dart';
 import '../utils/trip_action_handler.dart';
+import '../utils/trip_schedule.dart';
+
+const _navy = Color(0xFF1E3A8A);
+const _blue = Color(0xFF3B82F6);
+const _green = Color(0xFF059669);
+const _red = Color(0xFFDC2626);
+const _amber = Color(0xFFD97706);
+
+String _capitalised(String text) =>
+    text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+
+Color _statusColor(Trip trip) {
+  switch (trip.status) {
+    case TripStatus.pending:
+      return _blue;
+    case TripStatus.inProgress:
+      return _green;
+    case TripStatus.completed:
+      return const Color(0xFF2563EB);
+    case TripStatus.cancelled:
+      return _red;
+    case TripStatus.delayed:
+      return _amber;
+  }
+}
 
 class TripsScreen extends ConsumerStatefulWidget {
   const TripsScreen({super.key});
@@ -18,6 +44,13 @@ class TripsScreen extends ConsumerStatefulWidget {
 }
 
 class _TripsScreenState extends ConsumerState<TripsScreen> {
+  /// The trip whose start or end is in flight: its button spins, the others wait.
+  String? _busyTripId;
+  bool _pulling = false;
+  bool _showNotStarted = false;
+  bool _showAllPast = false;
+  static const _pastPreview = 10;
+
   @override
   void initState() {
     super.initState();
@@ -26,8 +59,51 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
     });
   }
 
-  bool _canStartTrip(Trip trip) {
-    return trip.status == TripStatus.pending;
+  Future<void> _refresh() async {
+    setState(() => _pulling = true);
+    try {
+      await ref.read(tripProvider.notifier).loadDriverSchedule();
+    } finally {
+      if (mounted) setState(() => _pulling = false);
+    }
+  }
+
+  // Pushed, so Back returns to this list where it was.
+  void _openDetails(Trip trip) => context.push('/trips/details/${trip.id}');
+
+  Future<void> _startTrip(Trip trip) async {
+    if (_busyTripId != null) return;
+    try {
+      await TripActionHandler.startTrip(
+        ref: ref,
+        context: context,
+        trip: trip,
+        onConfirmed: () => setState(() => _busyTripId = trip.tripId),
+      );
+    } finally {
+      if (mounted && _busyTripId != null) setState(() => _busyTripId = null);
+    }
+  }
+
+  Future<void> _endTrip(Trip trip) async {
+    if (_busyTripId != null) return;
+    try {
+      await TripActionHandler.endTrip(
+        ref: ref,
+        context: context,
+        trip: trip,
+        onConfirmed: () => setState(() => _busyTripId = trip.tripId),
+      );
+    } finally {
+      if (mounted && _busyTripId != null) setState(() => _busyTripId = null);
+    }
+  }
+
+  String _headline(TripSchedule schedule, DateTime now) {
+    if (schedule.inProgress.isNotEmpty) return 'A trip is running';
+    final next = schedule.upcoming.isEmpty ? null : schedule.upcoming.first;
+    if (next == null) return 'Nothing coming up';
+    return 'Next: ${TimeFormat.dayAndClock(next.scheduledStart, now: now)}';
   }
 
   @override
@@ -40,18 +116,49 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
       }
     });
 
-    final trips = tripState.trips;
-    final upcoming = trips.where((t) => _canStartTrip(t)).toList()
-      ..sort((a, b) => a.scheduledStart.compareTo(b.scheduledStart));
-    final live = trips.where((t) => t.isActive).toList();
-    final past = trips
-        .where(
-          (t) =>
-              !t.isActive &&
-              (t.isCompleted || t.isCancelled || !_canStartTrip(t)),
-        )
-        .toList()
-      ..sort((a, b) => b.scheduledStart.compareTo(a.scheduledStart));
+    final now = DateTime.now();
+    final schedule = TripSchedule.of(tripState.trips, now: now);
+
+    Widget body;
+    if (schedule.isEmpty && tripState.isLoading) {
+      body = const Center(
+        child: CircularProgressIndicator(
+          valueColor: AlwaysStoppedAnimation<Color>(_blue),
+        ),
+      );
+    } else if (schedule.isEmpty) {
+      body = RefreshIndicator(
+        onRefresh: _refresh,
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Center(
+                child: _EmptyState(
+                  error: tripState.error,
+                  onRetry: () =>
+                      ref.read(tripProvider.notifier).loadDriverSchedule(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    } else {
+      body = RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+            20.w,
+            16.h,
+            20.w,
+            AppTheme.bottomNavClearance + 32.h,
+          ),
+          children: _sections(schedule, tripState, now),
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -61,7 +168,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
             expandedHeight: 150.h,
             pinned: true,
             elevation: 0,
-            backgroundColor: const Color(0xFF1E3A8A),
+            backgroundColor: _navy,
             automaticallyImplyLeading: false,
             centerTitle: false,
             title: Text(
@@ -75,11 +182,11 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
             flexibleSpace: FlexibleSpaceBar(
               collapseMode: CollapseMode.parallax,
               background: Container(
-                decoration: BoxDecoration(
+                decoration: const BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [const Color(0xFF1E3A8A), const Color(0xFF3B82F6)],
+                    colors: [_navy, _blue],
                   ),
                 ),
                 child: SafeArea(
@@ -88,7 +195,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
                     child: Align(
                       alignment: Alignment.bottomLeft,
                       child: Text(
-                        '${trips.length} assignment${trips.length == 1 ? '' : 's'}',
+                        _headline(schedule, now),
                         style: GoogleFonts.poppins(
                           fontSize: 14.sp,
                           color: Colors.white.withValues(alpha: 0.85),
@@ -103,191 +210,301 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
               IconButton(
                 onPressed: tripState.isLoading
                     ? null
-                    : () {
-                        ref.read(tripProvider.notifier).loadDriverSchedule();
-                      },
+                    : () => ref.read(tripProvider.notifier).loadDriverSchedule(),
                 icon: Icon(Icons.refresh, color: Colors.white, size: 24.w),
                 tooltip: 'Refresh',
               ),
             ],
           ),
         ],
-        body: tripState.isLoading
-            ? Center(
-                child: CircularProgressIndicator(
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    const Color(0xFF3B82F6),
-                  ),
-                ),
-              )
-            : trips.isEmpty
-            ? _EmptyState()
-            : RefreshIndicator(
-                onRefresh: () async {
-                  await ref.read(tripProvider.notifier).loadDriverSchedule();
-                },
-                child: ListView(
-                    padding: EdgeInsets.fromLTRB(
-                      20.w,
-                      16.h,
-                      20.w,
-                      AppTheme.bottomNavClearance + 32.h,
-                    ),
-                    children: [
-                      if (tripState.error != null) ...[
-                        Material(
-                          color: Colors.red.shade50,
-                          borderRadius: BorderRadius.circular(8.r),
-                          child: Padding(
-                            padding: EdgeInsets.all(12.w),
-                            child: Row(
-                              children: [
-                                Icon(Icons.error_outline, color: Colors.red.shade700, size: 20.w),
-                                SizedBox(width: 8.w),
-                                Expanded(
-                                  child: Text(
-                                    tripState.error!,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 13.sp,
-                                      color: Colors.red.shade900,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        SizedBox(height: 16.h),
-                      ],
-                      if (upcoming.isNotEmpty) ...[
-                          _ScheduleSectionTitle(
-                            title: 'Upcoming',
-                            subtitle:
-                                'Start a trip when you are ready to depart.',
-                          ),
-                          ...upcoming.map(
-                            (trip) => Padding(
-                              padding: EdgeInsets.only(bottom: 16.h),
-                              child: _ModernTripCard(
-                                trip: trip,
-                                useProminentStart: true,
-                                onTap: () =>
-                                    context.go('/trips/details/${trip.id}'),
-                                onStart: _canStartTrip(trip)
-                                    ? () => _startTrip(trip)
-                                    : null,
-                                onEnd: null,
-                              ),
-                            ),
-                          ),
-                        ],
-                        if (live.isNotEmpty) ...[
-                          _ScheduleSectionTitle(
-                            title: 'In progress',
-                            subtitle: 'Trip is running — end when finished.',
-                          ),
-                          ...live.map(
-                            (trip) => Padding(
-                              padding: EdgeInsets.only(bottom: 16.h),
-                              child: _ModernTripCard(
-                                trip: trip,
-                                useProminentStart: false,
-                                onTap: () =>
-                                    context.go('/trips/details/${trip.id}'),
-                                onStart: null,
-                                onEnd: () => _endTrip(trip),
-                              ),
-                            ),
-                          ),
-                        ],
-                        if (past.isNotEmpty) ...[
-                          _ScheduleSectionTitle(
-                            title: 'Past',
-                            subtitle: 'Completed or cancelled trips.',
-                          ),
-                          ...past.map(
-                            (trip) => Padding(
-                              padding: EdgeInsets.only(bottom: 16.h),
-                              child: _ModernTripCard(
-                                trip: trip,
-                                useProminentStart: false,
-                                onTap: () =>
-                                    context.go('/trips/details/${trip.id}'),
-                                onStart: null,
-                                onEnd: null,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+        body: Column(
+          children: [
+            // A reload keeps the list on screen; this thin bar says it's happening.
+            if (tripState.isLoading && !_pulling && !schedule.isEmpty)
+              const LinearProgressIndicator(
+                minHeight: 2,
+                color: _blue,
+                backgroundColor: Colors.transparent,
+              ),
+            Expanded(child: body),
+          ],
+        ),
       ),
     );
   }
 
-  Future<void> _startTrip(Trip trip) async {
-    if (!mounted) return;
-    await TripActionHandler.startTrip(ref: ref, context: context, trip: trip);
-  }
+  List<Widget> _sections(TripSchedule schedule, TripState tripState, DateTime now) {
+    final anyBusy = _busyTripId != null;
 
-  Future<void> _endTrip(Trip trip) async {
-    if (!mounted) return;
-    await TripActionHandler.endTrip(ref: ref, context: context, trip: trip);
+    Widget spaced(Widget card) =>
+        Padding(padding: EdgeInsets.only(bottom: 16.h), child: card);
+
+    return [
+      if (tripState.error != null) ...[
+        _ErrorBanner(
+          message: TripLabels.friendlyError(tripState.error!),
+          onClose: () => ref.read(tripProvider.notifier).clearError(),
+        ),
+        SizedBox(height: 16.h),
+      ],
+      if (schedule.inProgress.isNotEmpty) ...[
+        const _SectionTitle(
+          title: 'On the road',
+          subtitle: 'End the trip once every student is off the bus.',
+        ),
+        for (final trip in schedule.inProgress)
+          spaced(
+            _ModernTripCard(
+              key: ValueKey('live-${trip.tripId}'),
+              trip: trip,
+              now: now,
+              busy: _busyTripId == trip.tripId,
+              actionsEnabled: !anyBusy,
+              onTap: () => _openDetails(trip),
+              onOpenMap: () => context.go('/map'),
+              onEnd: () => _endTrip(trip),
+            ),
+          ),
+      ],
+      if (schedule.upcoming.isNotEmpty) ...[
+        const _SectionTitle(
+          title: 'Upcoming',
+          subtitle: 'Start a trip when you are ready to leave.',
+        ),
+        for (final day in TripSchedule.byDay(schedule.upcoming)) ...[
+          _DayLabel(TimeFormat.dayLabel(day.day, now: now)),
+          for (final trip in day.trips)
+            spaced(
+              _ModernTripCard(
+                key: ValueKey('next-${trip.tripId}'),
+                trip: trip,
+                now: now,
+                busy: _busyTripId == trip.tripId,
+                actionsEnabled: !anyBusy,
+                onTap: () => _openDetails(trip),
+                // Only trips due within the next 12 hours get a Start button here;
+                // later ones can still be started from their details page.
+                onStart: TimeFormat.startsIn(trip.scheduledStart, now: now) == null
+                    ? null
+                    : () => _startTrip(trip),
+              ),
+            ),
+        ],
+      ],
+      if (schedule.notStarted.isNotEmpty) ...[
+        _SectionTitle(
+          title: 'Not started',
+          subtitle: 'Scheduled trips whose time has passed.',
+          trailing: TextButton(
+            onPressed: () => setState(() => _showNotStarted = !_showNotStarted),
+            child: Text(
+              _showNotStarted ? 'Hide' : 'Show ${schedule.notStarted.length}',
+            ),
+          ),
+        ),
+        if (_showNotStarted)
+          for (final trip in schedule.notStarted)
+            spaced(
+              _CompactTripCard(
+                trip: trip,
+                now: now,
+                statusLabel: 'Not started',
+                statusColor: Colors.grey.shade600,
+                onTap: () => _openDetails(trip),
+              ),
+            ),
+      ],
+      if (schedule.past.isNotEmpty) ...[
+        const _SectionTitle(
+          title: 'Past',
+          subtitle: 'Completed and cancelled trips.',
+        ),
+        for (final trip in _showAllPast
+            ? schedule.past
+            : schedule.past.take(_pastPreview))
+          spaced(
+            _CompactTripCard(
+              trip: trip,
+              now: now,
+              statusLabel: TripLabels.status(trip),
+              statusColor: _statusColor(trip),
+              onTap: () => _openDetails(trip),
+            ),
+          ),
+        if (!_showAllPast && schedule.past.length > _pastPreview)
+          Center(
+            child: TextButton(
+              onPressed: () => setState(() => _showAllPast = true),
+              child: Text('Show all ${schedule.past.length} past trips'),
+            ),
+          ),
+      ],
+    ];
   }
 }
 
-class _ScheduleSectionTitle extends StatelessWidget {
+class _ErrorBanner extends StatelessWidget {
+  final String message;
+  final VoidCallback onClose;
+
+  const _ErrorBanner({required this.message, required this.onClose});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.red.shade50,
+      borderRadius: BorderRadius.circular(8.r),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(12.w, 4.h, 4.w, 4.h),
+        child: Row(
+          children: [
+            Icon(Icons.error_outline, color: Colors.red.shade700, size: 20.w),
+            SizedBox(width: 8.w),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 8.h),
+                child: Text(
+                  message,
+                  style: GoogleFonts.poppins(
+                    fontSize: 13.sp,
+                    color: Colors.red.shade900,
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              onPressed: onClose,
+              tooltip: 'Dismiss',
+              icon: Icon(Icons.close, size: 18.w, color: Colors.red.shade700),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
   final String title;
   final String subtitle;
+  final Widget? trailing;
 
-  const _ScheduleSectionTitle({
+  const _SectionTitle({
     required this.title,
     required this.subtitle,
+    this.trailing,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.only(bottom: 12.h, top: 8.h),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text(
-            title,
-            style: GoogleFonts.poppins(
-              fontSize: 18.sp,
-              fontWeight: FontWeight.w700,
-              color: const Color(0xFF1E3A8A),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.poppins(
+                    fontSize: 18.sp,
+                    fontWeight: FontWeight.w700,
+                    color: _navy,
+                  ),
+                ),
+                SizedBox(height: 4.h),
+                Text(
+                  subtitle,
+                  style: GoogleFonts.poppins(
+                    fontSize: 13.sp,
+                    color: Colors.grey[600],
+                  ),
+                ),
+              ],
             ),
           ),
-          SizedBox(height: 4.h),
-          Text(
-            subtitle,
-            style: GoogleFonts.poppins(
-              fontSize: 13.sp,
-              color: Colors.grey[600],
-            ),
-          ),
+          if (trailing != null) trailing!,
         ],
       ),
     );
   }
 }
 
+class _DayLabel extends StatelessWidget {
+  final String text;
+
+  const _DayLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: 8.h, top: 4.h, left: 2.w),
+      child: Text(
+        text.toUpperCase(),
+        style: GoogleFonts.poppins(
+          fontSize: 12.sp,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.6,
+          color: Colors.grey[600],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  final String label;
+  final Color color;
+
+  const _StatusChip({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12.r),
+      ),
+      child: Text(
+        label,
+        style: GoogleFonts.poppins(
+          fontSize: 12.sp,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+/// A trip that needs the driver: running now, or coming up.
 class _ModernTripCard extends StatefulWidget {
   final Trip trip;
+  final DateTime now;
   final VoidCallback? onTap;
   final VoidCallback? onStart;
   final VoidCallback? onEnd;
-  final bool useProminentStart;
+  final VoidCallback? onOpenMap;
+
+  /// This card's start or end is in flight.
+  final bool busy;
+
+  /// False while another card's action runs.
+  final bool actionsEnabled;
 
   const _ModernTripCard({
+    super.key,
     required this.trip,
+    required this.now,
     this.onTap,
     this.onStart,
     this.onEnd,
-    this.useProminentStart = false,
+    this.onOpenMap,
+    this.busy = false,
+    this.actionsEnabled = true,
   });
 
   @override
@@ -295,120 +512,70 @@ class _ModernTripCard extends StatefulWidget {
 }
 
 class _ModernTripCardState extends State<_ModernTripCard> {
-  String? _startLocationName;
-  String? _endLocationName;
-  bool _isLoadingLocations = false;
+  String? _startName;
+  String? _endName;
+  bool _resolving = true;
 
   @override
   void initState() {
     super.initState();
-    _loadLocationNames();
+    _resolvePlaces();
   }
 
-  Future<void> _loadLocationNames() async {
-    if (_isLoadingLocations) return;
-
-    setState(() => _isLoadingLocations = true);
-
-    // Get start location name
-    if (widget.trip.startLatitude != null && widget.trip.startLongitude != null) {
-      final startName = await LocationService.getAddressFromCoordinates(
-        widget.trip.startLatitude!,
-        widget.trip.startLongitude!,
-      );
-      if (mounted) {
-        setState(() => _startLocationName = startName);
-      }
-    } else if (widget.trip.startLocation != null &&
-               !widget.trip.startLocation!.startsWith('SRID')) {
-      // If it's already a name, use it
-      setState(() => _startLocationName = widget.trip.startLocation);
+  Future<String?> _placeFor(double? lat, double? lng, String? raw) async {
+    if (lat != null && lng != null) {
+      final name = await LocationService.getAddressFromCoordinates(lat, lng);
+      if (name != null) return name;
     }
-
-    // Get end location name
-    if (widget.trip.endLatitude != null && widget.trip.endLongitude != null) {
-      final endName = await LocationService.getAddressFromCoordinates(
-        widget.trip.endLatitude!,
-        widget.trip.endLongitude!,
-      );
-      if (mounted) {
-        setState(() => _endLocationName = endName);
-      }
-    } else if (widget.trip.endLocation != null &&
-               !widget.trip.endLocation!.startsWith('SRID')) {
-      // If it's already a name, use it
-      setState(() => _endLocationName = widget.trip.endLocation);
-    }
-
-    if (mounted) {
-      setState(() => _isLoadingLocations = false);
-    }
+    return TripLabels.place(raw);
   }
 
-  String _getStartLocationDisplay() {
-    if (_startLocationName != null) return _startLocationName!;
-    if (widget.trip.startLocation != null &&
-        !widget.trip.startLocation!.startsWith('SRID')) {
-      return widget.trip.startLocation!;
-    }
-    return 'Loading...';
+  Future<void> _resolvePlaces() async {
+    final trip = widget.trip;
+    final results = await Future.wait([
+      _placeFor(trip.startLatitude, trip.startLongitude, trip.startLocation),
+      _placeFor(trip.endLatitude, trip.endLongitude, trip.endLocation),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _startName = results[0];
+      _endName = results[1];
+      _resolving = false;
+    });
   }
 
-  String _getEndLocationDisplay() {
-    if (_endLocationName != null) return _endLocationName!;
-    if (widget.trip.endLocation != null &&
-        !widget.trip.endLocation!.startsWith('SRID')) {
-      return widget.trip.endLocation!;
-    }
-    return 'Loading...';
-  }
+  String _placeText(String? name, String fallback) =>
+      name ?? (_resolving ? '…' : fallback);
+
+  String _formatMinutes(int minutes) =>
+      minutes >= 60 ? '${minutes ~/ 60}h ${minutes % 60}m' : '$minutes min';
 
   String _getDurationDisplay() {
-    // If actual duration is available, use it
-    if (widget.trip.actualDuration != null) {
-      final minutes = widget.trip.actualDuration!.inMinutes;
-      if (minutes >= 60) {
-        return '${minutes ~/ 60}h ${minutes % 60}m';
-      }
-      return '$minutes min';
-    }
-
-    // If duration field is provided, use it
-    if (widget.trip.duration != null) {
-      if (widget.trip.duration! >= 60) {
-        return '${widget.trip.duration! ~/ 60}h ${widget.trip.duration! % 60}m';
-      }
-      return '${widget.trip.duration} min';
-    }
-
-    // Calculate from scheduled times
-    final scheduledDuration = widget.trip.scheduledDuration;
-    final minutes = scheduledDuration.inMinutes;
-    if (minutes >= 60) {
-      return '${minutes ~/ 60}h ${minutes % 60}m';
-    }
-    return '$minutes min';
+    final actual = widget.trip.actualDuration;
+    if (actual != null) return _formatMinutes(actual.inMinutes);
+    final duration = widget.trip.duration;
+    if (duration != null) return _formatMinutes(duration);
+    return _formatMinutes(widget.trip.scheduledDuration.inMinutes);
   }
 
   String _getDistanceDisplay() {
-    // If distance is provided by backend, use it
-    if (widget.trip.distance != null) {
-      if (widget.trip.distance! >= 1.0) {
-        return '${widget.trip.distance!.toStringAsFixed(1)} km';
+    final trip = widget.trip;
+    if (trip.distance != null) {
+      if (trip.distance! >= 1.0) {
+        return '${trip.distance!.toStringAsFixed(1)} km';
       }
-      return '${(widget.trip.distance! * 1000).toStringAsFixed(0)} m';
+      return '${(trip.distance! * 1000).toStringAsFixed(0)} m';
     }
 
-    // Calculate distance from coordinates if available
-    if (widget.trip.startLatitude != null &&
-        widget.trip.startLongitude != null &&
-        widget.trip.endLatitude != null &&
-        widget.trip.endLongitude != null) {
+    if (trip.startLatitude != null &&
+        trip.startLongitude != null &&
+        trip.endLatitude != null &&
+        trip.endLongitude != null) {
       final distance = LocationService.calculateDistance(
-        widget.trip.startLatitude!,
-        widget.trip.startLongitude!,
-        widget.trip.endLatitude!,
-        widget.trip.endLongitude!,
+        trip.startLatitude!,
+        trip.startLongitude!,
+        trip.endLatitude!,
+        trip.endLongitude!,
       );
       final distanceKm = distance / 1000;
       if (distanceKm >= 1.0) {
@@ -420,346 +587,333 @@ class _ModernTripCardState extends State<_ModernTripCard> {
     return 'N/A';
   }
 
+  /// "Pickup · started 06:32" for a running trip; "Drop-off · KDA 123X" for one to come
+  /// (the day is already the heading above it).
+  String _subtitle() {
+    final trip = widget.trip;
+    final type = TripLabels.type(trip.type);
+    if (trip.isActive && trip.actualStart != null) {
+      return '$type · started ${TimeFormat.clock(trip.actualStart!)}';
+    }
+    // Non-breaking spaces keep a plate like "KDA 123X" on one line.
+    final vehicle = (trip.vehicleName?.trim() ?? '').replaceAll(' ', '\u00A0');
+    return vehicle.isEmpty ? type : '$type · $vehicle';
+  }
+
+  ({String label, Color color}) _chip() {
+    final trip = widget.trip;
+    if (trip.isActive) {
+      // The section is already called "On the road"; keep the chip short.
+      return trip.status == TripStatus.delayed
+          ? (label: 'Running late', color: _amber)
+          : (label: 'Live', color: _green);
+    }
+    if (TripSchedule.canStart(trip)) {
+      final due = TimeFormat.startsIn(trip.scheduledStart, now: widget.now);
+      if (due == null) return (label: 'Scheduled', color: _blue);
+      if (due.endsWith('late')) return (label: _capitalised(due), color: _amber);
+      if (due == 'due now') return (label: 'Due now', color: _green);
+      // "In 25 min": the section already says these are upcoming.
+      return (label: 'In ${due.replaceFirst('starts in ', '')}', color: _blue);
+    }
+    return (label: TripLabels.status(trip), color: _statusColor(trip));
+  }
+
+  Widget _spinner() => SizedBox(
+        width: 18.w,
+        height: 18.w,
+        child: const CircularProgressIndicator(
+          strokeWidth: 2,
+          color: Colors.white,
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: widget.onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16.r),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Padding(
-          padding: EdgeInsets.all(20.w),
-          child: Column(
-            children: [
-              // Header with Trip ID and Status
-              Row(
-                children: [
-                  Container(
-                    width: 40.w,
-                    height: 40.w,
-                    decoration: BoxDecoration(
-                      color: _getStatusColor().withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10.r),
-                    ),
-                    child: Icon(
-                      Icons.directions_bus,
-                      color: _getStatusColor(),
-                      size: 20.w,
-                    ),
-                  ),
-                  SizedBox(width: 12.w),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.trip.routeName ?? widget.trip.tripId,
-                          style: GoogleFonts.poppins(
-                            fontSize: 16.sp,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black,
-                          ),
-                        ),
-                        SizedBox(height: 2.h),
-                        Text(
-                          _getTripTypeText(),
-                          style: GoogleFonts.poppins(
-                            fontSize: 12.sp,
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 12.w,
-                      vertical: 6.h,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _getStatusColor().withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12.r),
-                    ),
-                    child: Text(
-                      _getStatusText(),
-                      style: GoogleFonts.poppins(
-                        fontSize: 12.sp,
-                        fontWeight: FontWeight.w600,
-                        color: _getStatusColor(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+    final trip = widget.trip;
+    final chip = _chip();
+    final enabled = widget.actionsEnabled && !widget.busy;
 
-              SizedBox(height: 20.h),
-
-              // Route Information
-              Row(
-                children: [
-                  // Start Location
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _getStartLocationDisplay(),
-                          style: GoogleFonts.poppins(
-                            fontSize: 12.sp,
-                            color: Colors.grey[600],
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        SizedBox(height: 4.h),
-                        Text(
-                          _formatTime(widget.trip.scheduledStart),
-                          style: GoogleFonts.poppins(
-                            fontSize: 16.sp,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Route Visual
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Container(height: 1.h, color: Colors.grey[300]),
-                        SizedBox(height: 8.h),
-                        Container(
-                          width: 24.w,
-                          height: 24.w,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF3B82F6),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.directions_bus,
-                            color: Colors.white,
-                            size: 12.w,
-                          ),
-                        ),
-                        SizedBox(height: 8.h),
-                        Container(height: 1.h, color: Colors.grey[300]),
-                      ],
-                    ),
-                  ),
-
-                  // End Location
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          _getEndLocationDisplay(),
-                          style: GoogleFonts.poppins(
-                            fontSize: 12.sp,
-                            color: Colors.grey[600],
-                          ),
-                          textAlign: TextAlign.right,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        SizedBox(height: 4.h),
-                        Text(
-                          _formatTime(widget.trip.scheduledEnd),
-                          style: GoogleFonts.poppins(
-                            fontSize: 16.sp,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black,
-                          ),
-                          textAlign: TextAlign.right,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-
-              SizedBox(height: 16.h),
-
-              // ETA Information
-              if (widget.trip.estimatedArrival != null) _buildETAInfo(),
-
-              SizedBox(height: 16.h),
-
-              // Trip Details and Actions
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        _TripAttribute(
-                          icon: Icons.schedule,
-                          label: 'Duration',
-                          value: _getDurationDisplay(),
-                        ),
-                        SizedBox(width: 16.w),
-                        _TripAttribute(
-                          icon: Icons.straighten,
-                          label: 'Distance',
-                          value: _getDistanceDisplay(),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  if (!widget.useProminentStart &&
-                      (widget.onStart != null || widget.onEnd != null))
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16.r),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16.r),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: widget.onTap,
+          child: Padding(
+            padding: EdgeInsets.all(20.w),
+            child: Column(
+              children: [
+                Row(
+                  children: [
                     Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 16.w,
-                        vertical: 8.h,
-                      ),
+                      width: 40.w,
+                      height: 40.w,
                       decoration: BoxDecoration(
-                        color: widget.onStart != null
-                            ? const Color(0xFF10B981)
-                            : const Color(0xFFEF4444),
-                        borderRadius: BorderRadius.circular(20.r),
+                        color: chip.color.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10.r),
                       ),
-                      child: GestureDetector(
-                        onTap: widget.onStart ?? widget.onEnd,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              widget.onStart != null
-                                  ? Icons.play_arrow
-                                  : Icons.stop,
-                              color: Colors.white,
-                              size: 16.w,
+                      child: Icon(
+                        Icons.directions_bus,
+                        color: chip.color,
+                        size: 20.w,
+                      ),
+                    ),
+                    SizedBox(width: 12.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            TripLabels.title(trip),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: 16.sp,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.black,
                             ),
-                            SizedBox(width: 4.w),
-                            Text(
-                              widget.onStart != null ? 'Start' : 'End',
+                          ),
+                          SizedBox(height: 2.h),
+                          Text(
+                            _subtitle(),
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.sp,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: 8.w),
+                    _StatusChip(label: chip.label, color: chip.color),
+                  ],
+                ),
+
+                SizedBox(height: 20.h),
+
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _placeText(_startName, 'Start point'),
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.sp,
+                              color: Colors.grey[600],
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          SizedBox(height: 4.h),
+                          Text(
+                            TimeFormat.clock(trip.scheduledStart),
+                            style: GoogleFonts.poppins(
+                              fontSize: 16.sp,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.black,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          Container(height: 1.h, color: Colors.grey[300]),
+                          SizedBox(height: 8.h),
+                          Container(
+                            width: 24.w,
+                            height: 24.w,
+                            decoration: const BoxDecoration(
+                              color: _blue,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.directions_bus,
+                              color: Colors.white,
+                              size: 12.w,
+                            ),
+                          ),
+                          SizedBox(height: 8.h),
+                          Container(height: 1.h, color: Colors.grey[300]),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            _placeText(_endName, 'End point'),
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.sp,
+                              color: Colors.grey[600],
+                            ),
+                            textAlign: TextAlign.right,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          SizedBox(height: 4.h),
+                          Text(
+                            TimeFormat.clock(trip.scheduledEnd),
+                            style: GoogleFonts.poppins(
+                              fontSize: 16.sp,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.black,
+                            ),
+                            textAlign: TextAlign.right,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+
+                if (trip.estimatedArrival != null) ...[
+                  SizedBox(height: 16.h),
+                  _buildETAInfo(),
+                ],
+
+                SizedBox(height: 16.h),
+
+                Row(
+                  children: [
+                    _TripAttribute(
+                      icon: Icons.schedule,
+                      label: 'Duration',
+                      value: _getDurationDisplay(),
+                    ),
+                    SizedBox(width: 16.w),
+                    _TripAttribute(
+                      icon: Icons.straighten,
+                      label: 'Distance',
+                      value: _getDistanceDisplay(),
+                    ),
+                  ],
+                ),
+
+                if (widget.onStart != null) ...[
+                  SizedBox(height: 16.h),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: enabled ? widget.onStart : null,
+                      icon: widget.busy
+                          ? _spinner()
+                          : Icon(Icons.play_arrow, size: 22.w),
+                      label: Text(
+                        widget.busy ? 'Starting…' : 'Start trip',
+                        style: GoogleFonts.poppins(
+                          fontSize: 15.sp,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _green,
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: _green.withValues(alpha: 0.5),
+                        disabledForegroundColor: Colors.white,
+                        padding: EdgeInsets.symmetric(vertical: 14.h),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+
+                if (widget.onEnd != null || widget.onOpenMap != null) ...[
+                  SizedBox(height: 16.h),
+                  Row(
+                    children: [
+                      if (widget.onOpenMap != null)
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: widget.onOpenMap,
+                            icon: Icon(Icons.map_outlined, size: 20.w),
+                            label: Text(
+                              'Open map',
                               style: GoogleFonts.poppins(
-                                fontSize: 12.sp,
+                                fontSize: 14.sp,
                                 fontWeight: FontWeight.w600,
-                                color: Colors.white,
                               ),
                             ),
-                          ],
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: _navy,
+                              side: const BorderSide(color: _navy),
+                              padding: EdgeInsets.symmetric(vertical: 12.h),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12.r),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                ],
-              ),
-
-              if (widget.useProminentStart && widget.onStart != null) ...[
-                SizedBox(height: 16.h),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: widget.onStart,
-                    icon: Icon(Icons.play_arrow, size: 22.w),
-                    label: Text(
-                      'Start trip',
-                      style: GoogleFonts.poppins(
-                        fontSize: 15.sp,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF059669),
-                      foregroundColor: Colors.white,
-                      padding: EdgeInsets.symmetric(vertical: 14.h),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12.r),
-                      ),
-                    ),
+                      if (widget.onOpenMap != null && widget.onEnd != null)
+                        SizedBox(width: 12.w),
+                      if (widget.onEnd != null)
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: enabled ? widget.onEnd : null,
+                            icon: widget.busy
+                                ? _spinner()
+                                : Icon(Icons.stop, size: 20.w),
+                            label: Text(
+                              widget.busy ? 'Ending…' : 'End trip',
+                              style: GoogleFonts.poppins(
+                                fontSize: 14.sp,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _red,
+                              foregroundColor: Colors.white,
+                              disabledBackgroundColor: _red.withValues(alpha: 0.5),
+                              disabledForegroundColor: Colors.white,
+                              padding: EdgeInsets.symmetric(vertical: 12.h),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12.r),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Color _getStatusColor() {
-    switch (widget.trip.status) {
-      case TripStatus.pending:
-        return const Color(0xFFF59E0B);
-      case TripStatus.inProgress:
-        return const Color(0xFF10B981);
-      case TripStatus.completed:
-        return const Color(0xFF3B82F6);
-      case TripStatus.cancelled:
-        return const Color(0xFFEF4444);
-      case TripStatus.delayed:
-        return const Color(0xFFF59E0B);
-    }
-  }
-
-  String _getStatusText() {
-    switch (widget.trip.status) {
-      case TripStatus.pending:
-        return 'PENDING';
-      case TripStatus.inProgress:
-        return 'ACTIVE';
-      case TripStatus.completed:
-        return 'COMPLETED';
-      case TripStatus.cancelled:
-        return 'CANCELLED';
-      case TripStatus.delayed:
-        return 'DELAYED';
-    }
-  }
-
-  String _getTripTypeText() {
-    switch (widget.trip.type) {
-      case TripType.pickup:
-        return 'Pickup Trip';
-      case TripType.dropoff:
-        return 'Drop-off Trip';
-      case TripType.scheduled:
-        return 'Scheduled Trip';
-      case TripType.emergency:
-        return 'Emergency Trip';
-    }
-  }
-
-  String _formatTime(DateTime time) {
-    return '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
-  }
-
   Widget _buildETAInfo() {
+    final late = widget.trip.isRunningLate;
+    final color = late ? Colors.red : Colors.green;
     return Container(
       padding: EdgeInsets.all(12.w),
       decoration: BoxDecoration(
-        color: widget.trip.isRunningLate
-            ? Colors.red.withValues(alpha: 0.1)
-            : Colors.green.withValues(alpha: 0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(8.r),
-        border: Border.all(
-          color: widget.trip.isRunningLate
-              ? Colors.red.withValues(alpha: 0.3)
-              : Colors.green.withValues(alpha: 0.3),
-          width: 1,
-        ),
+        border: Border.all(color: color.withValues(alpha: 0.3), width: 1),
       ),
       child: Row(
         children: [
-          Icon(
-            widget.trip.isRunningLate ? Icons.warning : Icons.schedule,
-            color: widget.trip.isRunningLate ? Colors.red : Colors.green,
-            size: 16.w,
-          ),
+          Icon(late ? Icons.warning : Icons.schedule, color: color, size: 16.w),
           SizedBox(width: 8.w),
           Expanded(
             child: Column(
@@ -770,7 +924,7 @@ class _ModernTripCardState extends State<_ModernTripCard> {
                   style: GoogleFonts.poppins(
                     fontSize: 14.sp,
                     fontWeight: FontWeight.w600,
-                    color: widget.trip.isRunningLate ? Colors.red : Colors.green,
+                    color: color,
                   ),
                 ),
                 if (widget.trip.trafficConditions != 'Unknown') ...[
@@ -786,7 +940,7 @@ class _ModernTripCardState extends State<_ModernTripCard> {
               ],
             ),
           ),
-          if (widget.trip.isRunningLate) ...[
+          if (late)
             Container(
               padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
               decoration: BoxDecoration(
@@ -794,7 +948,7 @@ class _ModernTripCardState extends State<_ModernTripCard> {
                 borderRadius: BorderRadius.circular(4.r),
               ),
               child: Text(
-                'DELAYED',
+                'Running late',
                 style: GoogleFonts.poppins(
                   fontSize: 10.sp,
                   fontWeight: FontWeight.w600,
@@ -802,8 +956,79 @@ class _ModernTripCardState extends State<_ModernTripCard> {
                 ),
               ),
             ),
-          ],
         ],
+      ),
+    );
+  }
+}
+
+/// A trip that is over (or whose time has passed): one line, tap for details.
+class _CompactTripCard extends StatelessWidget {
+  final Trip trip;
+  final DateTime now;
+  final String statusLabel;
+  final Color statusColor;
+  final VoidCallback onTap;
+
+  const _CompactTripCard({
+    required this.trip,
+    required this.now,
+    required this.statusLabel,
+    required this.statusColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final when = TimeFormat.dayAndClock(trip.scheduledStart, now: now);
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12.r),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12.r),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.directions_bus_outlined, color: statusColor, size: 22.w),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      TripLabels.title(trip),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 14.sp,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    SizedBox(height: 2.h),
+                    Text(
+                      '${TripLabels.type(trip.type)} · $when',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12.sp,
+                        color: Colors.grey[600],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(width: 8.w),
+              _StatusChip(label: statusLabel, color: statusColor),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -853,46 +1078,61 @@ class _TripAttribute extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
+  final String? error;
+  final VoidCallback onRetry;
+
+  const _EmptyState({required this.error, required this.onRetry});
+
   @override
   Widget build(BuildContext context) {
-    return Center(
+    final failed = error != null;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(24.w, 24.h, 24.w, AppTheme.bottomNavClearance),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Container(
             width: 80.w,
             height: 80.w,
             decoration: BoxDecoration(
-              color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
+              color: (failed ? _red : _blue).withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
             child: Icon(
-              Icons.directions_bus_outlined,
+              failed ? Icons.cloud_off_outlined : Icons.directions_bus_outlined,
               size: 40.w,
-              color: const Color(0xFF3B82F6),
+              color: failed ? _red : _blue,
             ),
           ),
           SizedBox(height: 24.h),
           Text(
-            'No schedule yet',
+            failed ? "Couldn't load your schedule" : 'No trips yet',
             style: GoogleFonts.poppins(
               fontSize: 20.sp,
               fontWeight: FontWeight.w600,
               color: Colors.black,
             ),
+            textAlign: TextAlign.center,
           ),
           SizedBox(height: 8.h),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 24.w),
-            child: Text(
-              'Assigned trips will show here. Pull down to refresh.',
-              style: GoogleFonts.poppins(
-                fontSize: 14.sp,
-                color: Colors.grey[600],
-              ),
-              textAlign: TextAlign.center,
+          Text(
+            failed
+                ? TripLabels.friendlyError(error!)
+                : 'Trips the school assigns to you show up here. Pull down to refresh.',
+            style: GoogleFonts.poppins(
+              fontSize: 14.sp,
+              color: Colors.grey[600],
             ),
+            textAlign: TextAlign.center,
           ),
+          if (failed) ...[
+            SizedBox(height: 20.h),
+            FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
+            ),
+          ],
         ],
       ),
     );

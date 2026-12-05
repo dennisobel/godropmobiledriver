@@ -465,7 +465,8 @@ class EmergencyAlertDetailsScreen extends StatelessWidget {
     }
   }
 
-  String _formatTimestamp(DateTime timestamp) {
+  String _formatTimestamp(DateTime when) {
+    final timestamp = when.toLocal();
     final now = DateTime.now();
     final difference = now.difference(timestamp);
 

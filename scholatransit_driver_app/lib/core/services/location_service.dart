@@ -151,17 +151,46 @@ class LocationService {
     _positionStream = null;
   }
 
+  // Reverse geocoding goes to the platform geocoder (a network call on Android), and the
+  // schedule asks about the same few start and end points for every trip card. Answers are
+  // kept per ~10 m cell; failed lookups are dropped so a later call can try again.
+  static final Map<String, Future<String?>> _addressCache = {};
+  static const int _addressCacheLimit = 200;
+
   static Future<String?> getAddressFromCoordinates(
     double latitude,
     double longitude,
-  ) async {
+  ) {
+    final key = '${latitude.toStringAsFixed(4)},${longitude.toStringAsFixed(4)}';
+    final cached = _addressCache[key];
+    if (cached != null) return cached;
+    if (_addressCache.length >= _addressCacheLimit) {
+      _addressCache.remove(_addressCache.keys.first);
+    }
+    final lookup = _lookUpAddress(latitude, longitude);
+    _addressCache[key] = lookup;
+    lookup.then((address) {
+      if (address == null) _addressCache.remove(key);
+    });
+    return lookup;
+  }
+
+  static Future<String?> _lookUpAddress(double latitude, double longitude) async {
     try {
       final placemarks = await placemarkFromCoordinates(latitude, longitude);
-      if (placemarks.isNotEmpty) {
-        final placemark = placemarks.first;
-        return '${placemark.street}, ${placemark.locality}, ${placemark.administrativeArea}';
+      if (placemarks.isEmpty) return null;
+      final placemark = placemarks.first;
+      // Skip blank parts (they used to come out as "null, Nairobi, Nairobi").
+      final parts = <String>[];
+      for (final part in [
+        placemark.street,
+        placemark.locality,
+        placemark.administrativeArea,
+      ]) {
+        final text = part?.trim() ?? '';
+        if (text.isNotEmpty && !parts.contains(text)) parts.add(text);
       }
-      return null;
+      return parts.isEmpty ? null : parts.join(', ');
     } catch (e) {
       print('Error getting address: $e');
       return null;

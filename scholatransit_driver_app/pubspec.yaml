@@ -2,7 +2,7 @@ name: go_drop
 description: "Go Drop - A comprehensive mobile application for school bus drivers to manage trips, track students, and handle transportation operations."
 publish_to: 'none'
 
-version: 1.0.3+10
+version: 1.0.4+20
 
 environment:
   sdk: ^3.8.1

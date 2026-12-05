@@ -430,7 +430,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     showAboutDialog(
       context: context,
       applicationName: 'Go Drop',
-      applicationVersion: '1.0.0',
+      applicationVersion: AppConfig.appVersion,
       applicationIcon: Icon(
         Icons.directions_bus,
         size: 48.w,

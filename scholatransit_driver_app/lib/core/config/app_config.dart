@@ -141,7 +141,8 @@ class AppConfig {
 
   // App Configuration
   static const String appName = 'Go Drop';
-  static const String appVersion = '1.0.0';
+  // Keep in step with pubspec.yaml's version (test/app_version_test.dart checks).
+  static const String appVersion = '1.0.4';
 
   // Location Configuration
   static const double defaultLatitude = -1.286389;

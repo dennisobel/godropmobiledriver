@@ -6,8 +6,11 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/providers/trip_provider.dart';
 import '../../../core/models/trip_model.dart';
 import '../../../core/models/student_model.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/time_format.dart';
 import '../utils/trip_action_handler.dart';
+import '../utils/trip_schedule.dart';
 
 class TripDetailsScreen extends ConsumerStatefulWidget {
   final int tripId;
@@ -19,6 +22,10 @@ class TripDetailsScreen extends ConsumerStatefulWidget {
 }
 
 class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
+  Future<String>? _startPlace;
+  Future<String>? _endPlace;
+  String? _placesKey;
+
   @override
   void initState() {
     super.initState();
@@ -27,17 +34,133 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
     });
   }
 
+  /// The trip this page is about. The details call fills [TripState.selectedTrip], which
+  /// keeps the previously opened trip until it answers (or for good when it fails), so it
+  /// counts only when it is this trip. The schedule's copy shows straight away, and wins
+  /// when it is newer (it is reloaded after a start or end; selectedTrip is not).
+  Trip? _tripFor(TripState state) {
+    Trip? listed;
+    for (final t in state.trips) {
+      if (t.id == widget.tripId) {
+        listed = t;
+        break;
+      }
+    }
+    final selected = state.selectedTrip;
+    final selectedIsThis = selected != null &&
+        (selected.id == widget.tripId ||
+            (listed != null && selected.tripId == listed.tripId));
+    if (!selectedIsThis) return listed;
+    if (listed != null && listed.updatedAt.isAfter(selected.updatedAt)) {
+      return listed;
+    }
+    return selected;
+  }
+
+  static Future<String> _placeName(
+    double? lat,
+    double? lng,
+    String? raw,
+    String fallback,
+  ) async {
+    if (lat != null && lng != null) {
+      final name = await LocationService.getAddressFromCoordinates(lat, lng);
+      if (name != null) return name;
+    }
+    return TripLabels.place(raw) ?? fallback;
+  }
+
+  /// Looks the start and end places up once per trip, not on every rebuild.
+  void _resolvePlaces(Trip trip) {
+    final key = '${trip.tripId}|${trip.startLatitude},${trip.startLongitude}'
+        '|${trip.endLatitude},${trip.endLongitude}';
+    if (key == _placesKey) return;
+    _placesKey = key;
+    _startPlace = _placeName(
+      trip.startLatitude,
+      trip.startLongitude,
+      trip.startLocation,
+      'Start point',
+    );
+    _endPlace = _placeName(
+      trip.endLatitude,
+      trip.endLongitude,
+      trip.endLocation,
+      'End point',
+    );
+  }
+
+  void _close() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/trips');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tripState = ref.watch(tripProvider);
-    final trip = tripState.selectedTrip;
+    final trip = _tripFor(tripState);
 
     if (trip == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Trip Details')),
-        body: const Center(child: CircularProgressIndicator()),
+        appBar: AppBar(
+          title: const Text('Trip details'),
+          leading: IconButton(
+            icon: const Icon(Icons.close),
+            tooltip: 'Close',
+            onPressed: _close,
+          ),
+        ),
+        body: tripState.isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24.w),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.cloud_off_outlined,
+                          size: 48.w, color: Colors.grey[500]),
+                      SizedBox(height: 16.h),
+                      Text(
+                        "Couldn't load this trip",
+                        style: GoogleFonts.poppins(
+                          fontSize: 18.sp,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      SizedBox(height: 8.h),
+                      Text(
+                        TripLabels.friendlyError(
+                          tripState.error ?? 'It may have been removed from your schedule.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.poppins(
+                          fontSize: 14.sp,
+                          color: Colors.grey[600],
+                        ),
+                      ),
+                      SizedBox(height: 20.h),
+                      FilledButton.icon(
+                        onPressed: () async {
+                          final notifier = ref.read(tripProvider.notifier);
+                          await notifier.loadDriverSchedule();
+                          if (!mounted) return;
+                          await notifier.loadTripDetails(widget.tripId);
+                        },
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Try again'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
       );
     }
+
+    _resolvePlaces(trip);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -47,16 +170,15 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
           icon: Icon(Icons.close, color: Colors.grey[700], size: 24.w),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/trips');
-            }
-          },
+          tooltip: 'Close',
+          onPressed: _close,
         ),
+        // Was "<start> to <end>", which printed the API's WKT points
+        // ("SRID=4326;POINT (36.8 -1.28) to ...").
         title: Text(
-          '${trip.startLocation ?? "Unknown"} to ${trip.endLocation ?? "Unknown"}',
+          TripLabels.title(trip),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: GoogleFonts.poppins(
             fontSize: 18.sp,
             fontWeight: FontWeight.w600,
@@ -66,6 +188,7 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
         actions: [
           IconButton(
             icon: Icon(Icons.refresh, color: Colors.grey[600], size: 24.w),
+            tooltip: 'Refresh',
             onPressed: () {
               ref.read(tripProvider.notifier).loadTripDetails(widget.tripId);
             },
@@ -148,7 +271,7 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
               borderRadius: BorderRadius.circular(16.r),
             ),
             child: Text(
-              _getStatusText(trip.status),
+              TripLabels.status(trip),
               style: GoogleFonts.poppins(
                 fontSize: 12.sp,
                 fontWeight: FontWeight.w600,
@@ -278,7 +401,7 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
                 ),
                 SizedBox(width: 8.w),
                 Text(
-                  _getTripTypeText(trip.type),
+                  TripLabels.type(trip.type),
                   style: GoogleFonts.poppins(
                     fontSize: 14.sp,
                     color: Colors.black,
@@ -339,7 +462,7 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
           _buildLocationSection(
             icon: Icons.directions_bus,
             time: _formatTime(trip.scheduledStart),
-            location: trip.startLocation ?? 'Unknown',
+            place: _startPlace,
             label: 'Departure',
             color: const Color(0xFF1E3A8A),
           ),
@@ -355,7 +478,7 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
           _buildLocationSection(
             icon: Icons.bus_alert,
             time: _formatTime(trip.scheduledEnd),
-            location: trip.endLocation ?? 'Unknown',
+            place: _endPlace,
             label: 'Arrival',
             color: const Color(0xFF059669),
           ),
@@ -559,7 +682,7 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
               onTap: () => _startTrip(trip),
             ),
 
-          if (trip.status == TripStatus.inProgress) ...[
+          if (trip.isActive) ...[
             _buildActionButton(
               icon: Icons.map,
               label: 'Track Location',
@@ -703,34 +826,6 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
     );
   }
 
-  String _getStatusText(TripStatus status) {
-    switch (status) {
-      case TripStatus.pending:
-        return 'Pending';
-      case TripStatus.inProgress:
-        return 'In Progress';
-      case TripStatus.completed:
-        return 'Completed';
-      case TripStatus.cancelled:
-        return 'Cancelled';
-      case TripStatus.delayed:
-        return 'Delayed';
-    }
-  }
-
-  String _getTripTypeText(TripType type) {
-    switch (type) {
-      case TripType.pickup:
-        return 'Pickup';
-      case TripType.dropoff:
-        return 'Drop-off';
-      case TripType.scheduled:
-        return 'Scheduled';
-      case TripType.emergency:
-        return 'Emergency';
-    }
-  }
-
   String _formatDuration(int minutes) {
     final hours = minutes ~/ 60;
     final mins = minutes % 60;
@@ -773,7 +868,7 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
   Widget _buildLocationSection({
     required IconData icon,
     required String time,
-    required String location,
+    required Future<String>? place,
     required String label,
     required Color color,
   }) {
@@ -785,12 +880,15 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '$time - $location',
-                style: GoogleFonts.poppins(
-                  fontSize: 16.sp,
-                  fontWeight: FontWeight.w600,
-                  color: color,
+              FutureBuilder<String>(
+                future: place,
+                builder: (context, snapshot) => Text(
+                  '$time · ${snapshot.data ?? '…'}',
+                  style: GoogleFonts.poppins(
+                    fontSize: 16.sp,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
                 ),
               ),
               SizedBox(height: 2.h),
@@ -826,7 +924,7 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${_formatDuration(trip.duration ?? 0)} trip',
+                '${_formatDuration(trip.duration ?? trip.scheduledDuration.inMinutes)} trip',
                 style: GoogleFonts.poppins(
                   fontSize: 12.sp,
                   color: Colors.grey[600],
@@ -960,53 +1058,28 @@ class _TripDetailsScreenState extends ConsumerState<TripDetailsScreen> {
   }
 
   String _formatDate(DateTime dateTime) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final date = DateTime(dateTime.year, dateTime.month, dateTime.day);
-
-    if (date == today) {
-      return 'Today, ${_getDayName(dateTime.weekday)}';
-    } else if (date == today.add(const Duration(days: 1))) {
-      return 'Tomorrow, ${_getDayName(dateTime.weekday)}';
-    } else {
-      return '${_getDayName(dateTime.weekday)}, ${_getMonthName(dateTime.month)} ${dateTime.day}';
-    }
+    final date = TimeFormat.date(dateTime);
+    final label = TimeFormat.dayLabel(dateTime);
+    return label == date ? date : '$label, $date';
   }
 
-  String _formatTime(DateTime dateTime) {
-    return '${dateTime.hour.toString().padLeft(2, '0')}:${dateTime.minute.toString().padLeft(2, '0')}';
-  }
-
-  String _getDayName(int weekday) {
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    return days[weekday - 1];
-  }
-
-  String _getMonthName(int month) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return months[month - 1];
-  }
+  String _formatTime(DateTime dateTime) => TimeFormat.clock(dateTime);
 
   Future<void> _startTrip(Trip trip) async {
     if (!mounted) return;
-    await TripActionHandler.startTrip(ref: ref, context: context, trip: trip);
+    final started =
+        await TripActionHandler.startTrip(ref: ref, context: context, trip: trip);
+    if (started && mounted) {
+      await ref.read(tripProvider.notifier).loadTripDetails(widget.tripId);
+    }
   }
 
   Future<void> _endTrip(Trip trip) async {
     if (!mounted) return;
-    await TripActionHandler.endTrip(ref: ref, context: context, trip: trip);
+    final ended =
+        await TripActionHandler.endTrip(ref: ref, context: context, trip: trip);
+    if (ended && mounted) {
+      await ref.read(tripProvider.notifier).loadTripDetails(widget.tripId);
+    }
   }
 }

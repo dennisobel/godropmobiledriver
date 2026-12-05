@@ -24,6 +24,7 @@ import '../../../core/services/truck_h3_service.dart';
 import '../../../core/services/h3_mapbox_service.dart';
 import '../../../core/providers/trip_stops_provider.dart';
 import '../widgets/next_stop_card.dart';
+import '../../../core/utils/time_format.dart';
 
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({super.key});
@@ -2976,7 +2977,7 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
 
   String _formatTime(DateTime? time) {
     if (time == null) return 'Not started';
-    return '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    return TimeFormat.clock(time);
   }
 
   Widget _buildETASection(Trip trip) {
@@ -3086,16 +3087,7 @@ class _TripDetailsCardState extends State<_TripDetailsCard> {
     );
   }
 
-  String _formatETA(DateTime eta) {
-    final now = DateTime.now();
-    final difference = eta.difference(now);
-
-    if (difference.inHours > 0) {
-      return '${eta.hour.toString().padLeft(2, '0')}:${eta.minute.toString().padLeft(2, '0')}';
-    } else {
-      return '${eta.hour.toString().padLeft(2, '0')}:${eta.minute.toString().padLeft(2, '0')}';
-    }
-  }
+  String _formatETA(DateTime eta) => TimeFormat.clock(eta);
 }
 
 class _TripDetailRow extends StatelessWidget {

@@ -191,6 +191,14 @@ class Trip {
   }
 
   factory Trip.fromJson(Map<String, dynamic> json) {
+    // The details and start/end responses carry the points as WKT only; without this the
+    // trip lost its coordinates (and its place names) once it was opened.
+    final startWkt = json['start_latitude'] == null
+        ? _parseWktCoordinates(json['start_location']?.toString())
+        : null;
+    final endWkt = json['end_latitude'] == null
+        ? _parseWktCoordinates(json['end_location']?.toString())
+        : null;
     return Trip(
       id: json['id'] ?? 0,
       tripId: json['trip_id'] ?? '',
@@ -213,10 +221,10 @@ class Trip {
       startLocation: json['start_location'],
       endLocation: json['end_location'],
       currentLocation: json['current_location'],
-      startLatitude: json['start_latitude']?.toDouble(),
-      startLongitude: json['start_longitude']?.toDouble(),
-      endLatitude: json['end_latitude']?.toDouble(),
-      endLongitude: json['end_longitude']?.toDouble(),
+      startLatitude: json['start_latitude']?.toDouble() ?? startWkt?['latitude'],
+      startLongitude: json['start_longitude']?.toDouble() ?? startWkt?['longitude'],
+      endLatitude: json['end_latitude']?.toDouble() ?? endWkt?['latitude'],
+      endLongitude: json['end_longitude']?.toDouble() ?? endWkt?['longitude'],
       notes: json['notes'],
       delayReason: json['delay_reason'],
       odometerReading: json['odometer_reading'],
